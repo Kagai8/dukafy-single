@@ -1,0 +1,70 @@
+# Render Blueprint — https://render.com/docs/blueprint-spec
+#
+# Deploys the same Docker image used locally as one free web service. The
+# container runs Apache, the queue worker and the scheduler together because
+# Render's free plan does not include background workers or cron jobs.
+#
+# Before applying: create the service, then fill every `sync: false` value in
+# the dashboard. APP_KEY must be `php artisan key:generate --show` output.
+#
+# Free Postgres is deleted after 30 days. For a longer-lived test use Neon and
+# set DB_URL manually instead of the database block below.
+
+services:
+  - type: web
+    name: dukafy
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /up
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: APP_DEBUG
+        value: "false"
+      - key: APP_KEY
+        sync: false
+      - key: APP_URL
+        sync: false
+      - key: LOG_CHANNEL
+        value: stderr
+      # Render terminates TLS in front of the container.
+      - key: TRUSTED_PROXIES
+        value: "*"
+      - key: SESSION_SECURE_COOKIE
+        value: "true"
+      - key: SESSION_DRIVER
+        value: database
+      - key: QUEUE_CONNECTION
+        value: database
+      # No paid worker services on the free plan: run them in this container.
+      - key: RUN_WORKERS
+        value: "true"
+      # --- Resend (free tier) ------------------------------------------------
+      - key: MAIL_MAILER
+        value: smtp
+      - key: MAIL_HOST
+        value: smtp.resend.com
+      - key: MAIL_PORT
+        value: "465"
+      - key: MAIL_SCHEME
+        value: smtps
+      - key: MAIL_USERNAME
+        value: resend
+      - key: MAIL_PASSWORD
+        sync: false
+      - key: MAIL_FROM_ADDRESS
+        sync: false
+      - key: MAIL_FROM_NAME
+        value: Duka-Fy
+      # --- Database ----------------------------------------------------------
+      - key: DB_URL
+        fromDatabase:
+          name: dukafy-db
+          property: connectionString
+
+databases:
+  - name: dukafy-db
+    plan: free
+    databaseName: inventory_db
+    user: inventory

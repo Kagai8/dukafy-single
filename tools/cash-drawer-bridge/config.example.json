@@ -1,0 +1,22 @@
+{
+    "port": 17890,
+    "host": "127.0.0.1",
+    "secret": "paste-the-branch-secret-from-payment-settings",
+    "transport": "simulator",
+    "device": null,
+    "baud": 9600,
+    "lockToConfig": false,
+    "pulse": {
+        "onTime": 25,
+        "offTime": 250
+    },
+    "allowedOrigins": ["*"],
+    "knownNetworkPrinters": ["192.168.1.50:9100"],
+    "ecr": {
+        "driver": "mock",
+        "upstreamUrl": null,
+        "token": null,
+        "timeoutMs": 90000,
+        "mockDelayMs": 2500
+    }
+}

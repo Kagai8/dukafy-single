@@ -1,0 +1,24 @@
+
+11.13a	Inbound level-2 tabs (PO & Deliveries / Transfers / Inbound Log) with per-tab analytics; PO registry with Awaiting confirmation → Confirmed → Part received → Received/Cancelled retained; Confirm order action; schedule-generated POs start unconfirmed; schedule duplicate-guard includes drafts.
+11.13b	Incoming transfers sub-tab: Expected / Inbound / Received retained; receive from the board (access-warehousing + destination guard), ledger post, putaway prompt; own stats.
+11.13c	Inbound Log: read-only, event-level audit trail across POs and incoming transfers, everything included, drill-in, print/export.
+11.13d	Dispatch registry: retained completed transfers with date window/status chips; queue stats count active only; selection/print.
+11.13e	Standalone navigation: hide Stock Transfers + Transfer Items for all-pack branches, redirect both URLs, flatten the Warehouse sidebar group.
+11.13f	Polish: KSh out of stat values into label/hint (warehousing only); dialog Print/close spacing.
+
+
+
+
+12	Cycle counts + scanning — count sessions by zone/bin or product, variance vs system stock, posting through adjustments with a dedicated reason, count-sheet print, barcodes + hardware-wedge/phone-camera scanning	Not started
+13	Docks + task board — dock-slot booking for inbound/outbound, putaway/count tasks assigned to users with notifications. Pick & pack deliberately parked	Not started
+14 (optional)	receives_returns capability, company-level warehousing entitlement, Custom pack editor	Not started
+Returns module	Real return semantics (reason, condition, disposition, supplier returns) — not yet scoped as a phase	Unplanned
+Parked items	Email-to-supplier on POs; retail POs under the approval flow; aging still keyed on stocks.updated_at; ~29 controllers with case-sensitive like searches; flash.success vs shared flash prop mismatch	Backlog
+
+
+Pick & pack	When a dispatch is prepared, the app would produce a pick list — which bin/quantity to collect before loading — and a packing checklist. Today dispatch just records quantities; staff pick by memory. You postponed it.
+PO email to supplier	Send the purchase order PDF straight to the supplier's email from the app, instead of downloading and forwarding it. Printing already works.
+Retail PO approval	Purchase orders raised by retail shops would wait for a manager's approval before going to the supplier. Today any user with the permission can create one directly.
+Aging timestamp	The Aging tab currently measures "how long since the stock row last changed". This item would record a proper last-received / last-moved date per stock line, so aging reflects reality rather than any edit to the row.
+Search case sensitivity	~29 list screens search with a case-sensitive match — typing "widget" misses "Widget". The sweep makes searches case-insensitive everywhere.
+Branch hierarchy depth	Nested branches (a store that belongs to a region, a region that belongs to head office), so reports can roll up by parent. Today all branches are flat.

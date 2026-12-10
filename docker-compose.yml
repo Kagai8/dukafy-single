@@ -1,0 +1,137 @@
+# Local Docker stack: one command, no host dependencies.
+#
+#   docker compose up --build
+#
+# Local only. This file is never used in production — a live deployment sets the
+# same variables in the platform dashboard and points DB_* at a managed Postgres.
+
+name: single-store
+
+services:
+  db:
+    # Matches the host server (Postgres.app 18) so dumps restore without
+    # cross-major-version surprises.
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: inventory_single_store
+      POSTGRES_USER: inventory
+      POSTGRES_PASSWORD: secret
+      # Postgres 18 images default PGDATA to /var/lib/postgresql/18/docker.
+      # Pinned here so the volume below is the one that actually persists.
+      PGDATA: /var/lib/postgresql/data
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U inventory -d inventory_single_store"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    ports:
+      # 5434 on the host: Homebrew owns 5432, the multi_store stack owns 5433.
+      - "5434:5432"
+
+  mail:
+    # Catches every email the app sends. Web inbox: http://localhost:8025
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports:
+      - "8025:8025"
+
+  app:
+    build:
+      context: .
+    # Tagged so the worker services below can reuse the built image instead of
+    # compiling PHP twice. Never pushed; local only.
+    image: single-store-app:local
+    restart: unless-stopped
+    env_file:
+      - .env.docker
+    environment:
+      # Overrides .env.docker. Kept literal (no ${...}) so the project's own
+      # .env can never leak into this stack through compose interpolation.
+      PORT: "8080"
+      APP_ENV: local
+      APP_DEBUG: "true"
+      APP_URL: http://localhost:8080
+      DB_CONNECTION: pgsql
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_DATABASE: inventory_single_store
+      DB_USERNAME: inventory
+      DB_PASSWORD: secret
+    ports:
+      # Host 8080 -> container 8080. The multi_store stack lives on 8090.
+      - "8080:8080"
+    volumes:
+      # Product, brand, category and company-logo uploads survive a down/up.
+      - storage-public:/var/www/html/storage/app/public
+    depends_on:
+      db:
+        condition: service_healthy
+      mail:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/up || exit 1"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 5
+
+  # Processes emails/queued jobs. No published port and no migrations: the web
+  # container owns the schema, SKIP_MIGRATE stops both workers racing it.
+  queue:
+    image: single-store-app:local
+    restart: unless-stopped
+    env_file:
+      - .env.docker
+    environment:
+      APP_ENV: local
+      APP_DEBUG: "true"
+      DB_CONNECTION: pgsql
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_DATABASE: inventory_single_store
+      DB_USERNAME: inventory
+      DB_PASSWORD: secret
+      SKIP_MIGRATE: "true"
+      SKIP_CACHE: "true"
+    command: ["php", "artisan", "queue:work", "--tries=3", "--timeout=90", "--sleep=3"]
+    depends_on:
+      db:
+        condition: service_healthy
+      app:
+        condition: service_started
+    healthcheck:
+      disable: true
+
+  # Runs routes/console.php schedules (discount expiry, nightly stock snapshot).
+  # Exactly one replica: schedule:work is not distributed.
+  scheduler:
+    image: single-store-app:local
+    restart: unless-stopped
+    env_file:
+      - .env.docker
+    environment:
+      APP_ENV: local
+      APP_DEBUG: "true"
+      DB_CONNECTION: pgsql
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_DATABASE: inventory_single_store
+      DB_USERNAME: inventory
+      DB_PASSWORD: secret
+      SKIP_MIGRATE: "true"
+      SKIP_CACHE: "true"
+    command: ["php", "artisan", "schedule:work"]
+    depends_on:
+      db:
+        condition: service_healthy
+      app:
+        condition: service_started
+    healthcheck:
+      disable: true
+
+volumes:
+  pgdata:
+  storage-public:
