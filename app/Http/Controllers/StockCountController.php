@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Branch;
 use App\Models\StockCountLine;
 use App\Models\StockCountSession;
 use App\Models\WarehouseLocation;
@@ -24,22 +23,18 @@ class StockCountController extends Controller
     public function store(Request $request)
     {
         $data = $request->validate([
-            'branch_id' => ['required', 'integer'],
             'scope' => ['required', Rule::in(StockCountSession::SCOPES)],
             'warehouse_location_id' => ['nullable', 'integer'],
             'notes' => ['nullable', 'string', 'max:500'],
         ]);
 
-        $branch = $this->entitledBranch($request, (int) $data['branch_id']);
         $locationId = $this->scopeLocation(
-            $branch,
             $data['scope'],
             $data['warehouse_location_id'] ?? null,
         );
 
         try {
             $session = CycleCountSheet::open(
-                $branch,
                 $data['scope'],
                 $locationId,
                 $data['notes'] ?? null,
@@ -56,7 +51,7 @@ class StockCountController extends Controller
         $lines = $session->lines()->count();
 
         return redirect()
-            ->route('warehousing.index', ['branch' => $branch->id, 'tab' => 'counts'])
+            ->route('warehousing.index', ['tab' => 'counts'])
             ->with(
                 'success',
                 "Count sheet {$session->reference} is ready with {$lines} line".($lines === 1 ? '' : 's').' — print it from the list.',
@@ -65,10 +60,7 @@ class StockCountController extends Controller
 
     public function sheet(Request $request, StockCountSession $stockCountSession)
     {
-        $this->entitledBranch($request, $stockCountSession->branch_id);
-
         $stockCountSession->load([
-            'branch',
             'location',
             'createdBy',
             'lines.product',
@@ -78,14 +70,13 @@ class StockCountController extends Controller
         $lines = $stockCountSession->lines
             ->sortBy(fn (StockCountLine $line) => sprintf(
                 '%s %s',
-                $line->location?->path() ?? 'Whole branch',
+                $line->location?->path() ?? 'Whole store',
                 $line->product?->name ?? '',
             ))
             ->values();
 
         $pdf = Pdf::loadView('warehouse.count-sheet', [
             'session' => $stockCountSession,
-            'branch' => $stockCountSession->branch,
             'lines' => $lines,
         ]);
 
@@ -94,8 +85,6 @@ class StockCountController extends Controller
 
     public function saveLines(Request $request, StockCountSession $stockCountSession)
     {
-        $this->entitledBranch($request, $stockCountSession->branch_id);
-
         abort_unless(
             $stockCountSession->status === StockCountSession::STATUS_OPEN,
             422,
@@ -152,8 +141,6 @@ class StockCountController extends Controller
 
     public function post(Request $request, StockCountSession $stockCountSession)
     {
-        $this->entitledBranch($request, $stockCountSession->branch_id);
-
         try {
             $moves = CycleCountPost::post($stockCountSession, (int) $request->user()->id);
         } catch (RuntimeException $exception) {
@@ -162,7 +149,6 @@ class StockCountController extends Controller
 
         return redirect()
             ->route('warehousing.index', [
-                'branch' => $stockCountSession->branch_id,
                 'tab' => 'counts',
                 'sub' => 'history',
                 'count' => $stockCountSession->id,
@@ -175,8 +161,6 @@ class StockCountController extends Controller
 
     public function cancel(Request $request, StockCountSession $stockCountSession)
     {
-        $this->entitledBranch($request, $stockCountSession->branch_id);
-
         abort_unless(
             $stockCountSession->status === StockCountSession::STATUS_OPEN,
             422,
@@ -193,29 +177,7 @@ class StockCountController extends Controller
         );
     }
 
-    private function entitledBranch(Request $request, int $branchId): Branch
-    {
-        $query = Branch::query()
-            ->where('warehouse_pack', '!=', Branch::WAREHOUSE_PACK_NONE)
-            ->whereKey($branchId);
-
-        if (! $request->user()->isGlobal()) {
-            $query->whereKey($request->user()->branch_id ?? 0);
-        }
-
-        $branch = $query->first();
-
-        abort_unless(
-            $branch && $branch->hasWarehouseFeature('cycle_counts'),
-            403,
-            'Cycle counting is not enabled for this branch.',
-        );
-
-        return $branch;
-    }
-
     private function scopeLocation(
-        Branch $branch,
         string $scope,
         mixed $locationId,
     ): ?int {
@@ -228,15 +190,14 @@ class StockCountController extends Controller
             : WarehouseLocation::KIND_ZONE;
 
         $location = WarehouseLocation::query()
-            ->where('branch_id', $branch->id)
             ->whereKey((int) $locationId)
             ->first();
 
         if (! $location || $location->kind !== $requiredKind) {
             throw ValidationException::withMessages([
                 'warehouse_location_id' => $requiredKind === WarehouseLocation::KIND_BIN
-                    ? 'Choose a bin that belongs to this branch.'
-                    : 'Choose a zone that belongs to this branch.',
+                    ? 'Choose an existing bin.'
+                    : 'Choose an existing zone.',
             ]);
         }
 

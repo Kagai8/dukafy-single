@@ -8,13 +8,6 @@ export const PerformanceFilters: FilterDefinition[] = [
         fields: ['start_date', 'end_date'],
     },
     {
-        id: 'branch_id',
-        label: 'Branch',
-        type: 'select',
-        lookupKey: 'branches',
-        placeholder: 'All Branches',
-    },
-    {
         id: 'category_id',
         label: 'Category',
         type: 'select',

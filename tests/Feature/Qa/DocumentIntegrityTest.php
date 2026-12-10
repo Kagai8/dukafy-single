@@ -4,7 +4,6 @@ namespace Tests\Feature\Qa;
 
 use App\Models\Invoice;
 use App\Models\PosSale;
-use App\Models\StockTransfer;
 
 /**
  * QA: document numbering and payment idempotency.
@@ -71,48 +70,28 @@ class DocumentIntegrityTest extends QaTestCase
         $this->assertSame((int) substr($first->invoice_number, -6) + 1, (int) substr($second->invoice_number, -6));
     }
 
-    public function test_transfer_references_are_sequential(): void
-    {
-        $create = function (): StockTransfer {
-            $this->actingAs($this->admin)->post(route('stock-transfers.store'), [
-                'source_branch_id' => $this->warehouse->id,
-                'destination_branch_id' => $this->branch->id,
-                'transfer_date' => now()->toDateString(),
-                'items' => [['product_id' => $this->productA->id, 'quantity' => 1]],
-            ])->assertRedirect();
-
-            return StockTransfer::withoutGlobalScopes()->latest('id')->firstOrFail();
-        };
-
-        $first = $create();
-        $second = $create();
-
-        $this->assertMatchesRegularExpression('/^TR-\d{6}$/', $first->reference);
-        $this->assertSame((int) substr($first->reference, -6) + 1, (int) substr($second->reference, -6));
-    }
-
     public function test_replayed_checkout_with_the_same_key_rings_one_sale(): void
     {
-        $before = $this->qty($this->productA, $this->warehouse);
+        $before = $this->qty($this->productA);
 
         $first = $this->sell(2, 100, 'qa-retry-key-1');
         $second = $this->sell(2, 100, 'qa-retry-key-1');
 
         $this->assertSame($first->id, $second->id, 'Replay must return the original sale.');
         $this->assertSame(1, PosSale::withoutGlobalScopes()->count());
-        $this->assertSame($before - 2, $this->qty($this->productA, $this->warehouse), 'Replay must not deduct stock twice.');
+        $this->assertSame($before - 2, $this->qty($this->productA), 'Replay must not deduct stock twice.');
     }
 
     public function test_distinct_keys_ring_distinct_sales(): void
     {
-        $before = $this->qty($this->productA, $this->warehouse);
+        $before = $this->qty($this->productA);
 
         $first = $this->sell(1, 100, 'qa-key-a');
         $second = $this->sell(1, 100, 'qa-key-b');
 
         $this->assertNotSame($first->id, $second->id);
         $this->assertSame(2, PosSale::withoutGlobalScopes()->count());
-        $this->assertSame($before - 2, $this->qty($this->productA, $this->warehouse));
+        $this->assertSame($before - 2, $this->qty($this->productA));
     }
 
     public function test_checkout_without_a_key_still_completes(): void

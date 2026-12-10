@@ -2,7 +2,7 @@
 
 namespace Tests\Feature\Qa;
 
-use App\Models\BranchPaymentSetting;
+use App\Models\PaymentSetting;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Http;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /**
- * QA: each branch configures cash, card and M-Pesa without a code change.
+ * QA: the store configures cash, card and M-Pesa without a code change.
  */
 class PaymentSettingsTest extends QaTestCase
 {
@@ -30,10 +30,9 @@ class PaymentSettingsTest extends QaTestCase
         ], $overrides);
     }
 
-    private function createMpesa(array $overrides = []): BranchPaymentSetting
+    private function createMpesa(array $overrides = []): PaymentSetting
     {
-        return BranchPaymentSetting::create(array_merge([
-            'branch_id' => $this->admin->branch_id,
+        return PaymentSetting::create(array_merge([
             'method' => 'mpesa',
             'provider' => 'mpesa',
             'type' => 'paybill',
@@ -49,14 +48,13 @@ class PaymentSettingsTest extends QaTestCase
         ], $overrides));
     }
 
-    public function test_cash_and_card_settings_are_saved_per_branch(): void
+    public function test_cash_and_card_settings_are_saved(): void
     {
         $this->actingAs($this->admin)
             ->post(route('payment-settings.store'), ['method' => 'cash'])
             ->assertSessionHas('success');
 
-        $cash = BranchPaymentSetting::where('branch_id', $this->admin->branch_id)
-            ->where('method', 'cash')->firstOrFail();
+        $cash = PaymentSetting::where('method', 'cash')->firstOrFail();
 
         $this->assertSame('cash', $cash->provider);
         $this->assertTrue($cash->is_active);
@@ -71,8 +69,7 @@ class PaymentSettingsTest extends QaTestCase
                 'is_active' => true,
             ])->assertSessionHas('success');
 
-        $card = BranchPaymentSetting::where('branch_id', $this->admin->branch_id)
-            ->where('method', 'card')->firstOrFail();
+        $card = PaymentSetting::where('method', 'card')->firstOrFail();
 
         $this->assertSame('simulated', $card->configValue('auth_mode'));
         $this->assertSame('KCB', $card->configValue('bank_name'));
@@ -98,8 +95,7 @@ class PaymentSettingsTest extends QaTestCase
             ->post(route('payment-settings.store'), $payload)
             ->assertSessionHasErrors('terminal_id');
 
-        $this->assertDatabaseMissing('branch_payment_settings', [
-            'branch_id' => $this->admin->branch_id,
+        $this->assertDatabaseMissing('payment_settings', [
             'method' => 'card',
         ]);
 
@@ -108,8 +104,7 @@ class PaymentSettingsTest extends QaTestCase
             ->assertSessionHasNoErrors()
             ->assertSessionHas('success');
 
-        $card = BranchPaymentSetting::where('branch_id', $this->admin->branch_id)
-            ->where('method', 'card')->firstOrFail();
+        $card = PaymentSetting::where('method', 'card')->firstOrFail();
 
         $this->assertSame('TERM-001', $card->configValue('terminal_id'));
         $this->assertSame('Card settings saved.', session('success'));
@@ -121,15 +116,14 @@ class PaymentSettingsTest extends QaTestCase
             ->post(route('payment-settings.store'), $this->mpesaPayload())
             ->assertSessionHas('success');
 
-        $paybill = BranchPaymentSetting::where('branch_id', $this->admin->branch_id)
-            ->where('method', 'mpesa')->firstOrFail();
+        $paybill = PaymentSetting::where('method', 'mpesa')->firstOrFail();
 
         $this->assertSame('paybill', $paybill->type);
         $this->assertSame('INV-001', $paybill->account_number);
         $this->assertSame('qa-passkey', $paybill->getCredential('passkey'));
         $this->assertStringContainsString('/mpesa/callback/'.$paybill->webhook_token, $paybill->callbackUrl());
 
-        $raw = DB::table('branch_payment_settings')->where('id', $paybill->id)->first();
+        $raw = DB::table('payment_settings')->where('id', $paybill->id)->first();
         $this->assertNull($raw->credentials, 'Legacy plaintext column must stay empty.');
         $this->assertNotNull($raw->credentials_encrypted);
         $this->assertStringNotContainsString('qa-consumer-secret', $raw->credentials_encrypted, 'Secrets are encrypted at rest.');
@@ -203,8 +197,7 @@ class PaymentSettingsTest extends QaTestCase
 
     public function test_a_method_can_be_hidden_and_shown_but_mpesa_needs_credentials_first(): void
     {
-        $card = BranchPaymentSetting::create([
-            'branch_id' => $this->admin->branch_id,
+        $card = PaymentSetting::create([
             'method' => 'card',
             'provider' => 'card',
             'environment' => 'sandbox',
@@ -224,8 +217,7 @@ class PaymentSettingsTest extends QaTestCase
 
         $this->assertTrue($card->fresh()->is_active);
 
-        $incomplete = BranchPaymentSetting::create([
-            'branch_id' => $this->admin->branch_id,
+        $incomplete = PaymentSetting::create([
             'method' => 'mpesa',
             'provider' => 'mpesa',
             'type' => 'till',
@@ -274,37 +266,6 @@ class PaymentSettingsTest extends QaTestCase
         $this->assertSame('failed', $setting->fresh()->last_test_status);
     }
 
-    public function test_settings_and_actions_are_scoped_to_the_users_branch(): void
-    {
-        $this->createMpesa();
-
-        $other = BranchPaymentSetting::create([
-            'branch_id' => $this->branch->id,
-            'method' => 'cash',
-            'provider' => 'cash',
-            'environment' => 'live',
-            'is_active' => true,
-        ]);
-
-        $this->actingAs($this->admin)
-            ->get(route('payment-settings.index'))
-            ->assertInertia(fn (Assert $page) => $page
-                ->component('payment-settings/index')
-                ->has('settings', 1)
-                ->where('settings.0.method', 'mpesa')
-                ->where('branch.id', $this->admin->branch_id));
-
-        $this->actingAs($this->admin)
-            ->put(route('payment-settings.update', $other->id), ['method' => 'cash'])
-            ->assertNotFound();
-
-        $this->actingAs($this->admin)
-            ->delete(route('payment-settings.destroy', $other->id))
-            ->assertNotFound();
-
-        $this->assertDatabaseHas('branch_payment_settings', ['id' => $other->id]);
-    }
-
     public function test_shared_payment_methods_reflect_active_toggles(): void
     {
         $this->actingAs($this->admin)
@@ -313,8 +274,7 @@ class PaymentSettingsTest extends QaTestCase
                 ->where('paymentMethods.methods', ['cash'])
                 ->where('paymentMethods.card_mode', 'simulated'));
 
-        BranchPaymentSetting::create([
-            'branch_id' => $this->admin->branch_id,
+        PaymentSetting::create([
             'method' => 'card',
             'provider' => 'card',
             'environment' => 'sandbox',
@@ -336,7 +296,6 @@ class PaymentSettingsTest extends QaTestCase
             'name' => 'QA Cashier',
             'email' => 'qa.cashier@example.test',
             'password' => Hash::make('password'),
-            'branch_id' => $this->warehouse->id,
         ]);
 
         $this->actingAs($clerk)

@@ -2,9 +2,7 @@
 
 namespace Tests\Feature\Qa;
 
-use App\Models\Branch;
 use App\Models\PurchaseOrder;
-use App\Models\StockTransfer;
 use App\Models\User;
 use App\Models\WarehouseTask;
 use App\Notifications\SystemAlert;
@@ -13,30 +11,16 @@ use Inertia\Testing\AssertableInertia as Assert;
 
 /**
  * Phase 13d — the Tasks tab: creating work, claiming and completing it,
- * assignee rules, branch isolation and the auto putaway task.
+ * assignee rules and the auto putaway task.
  */
 class TaskWorkflowTest extends QaTestCase
 {
-    protected function pack(Branch $branch, string $pack = 'advanced'): Branch
+    protected function member(array $permissions = ['access-tasks', 'perform-tasks']): User
     {
-        $branch->update([
-            'warehouse_pack' => $pack,
-            'warehouse_features' => Branch::warehousePackFeatures($pack),
-        ]);
-
-        return $branch->fresh();
-    }
-
-    protected function member(?Branch $branch = null, array $permissions = ['access-tasks', 'perform-tasks']): User
-    {
-        $branch ??= $this->warehouse;
-
         $user = User::create([
             'name' => 'QA Tasker '.uniqid(),
             'email' => 'qa.tasker.'.uniqid().'@example.test',
             'password' => bcrypt('Secret-2026'),
-            'branch_id' => $branch->id,
-            'is_active' => true,
         ]);
 
         $user->givePermissionTo($permissions);
@@ -44,11 +28,10 @@ class TaskWorkflowTest extends QaTestCase
         return $user;
     }
 
-    protected function partialOrder(Branch $branch): PurchaseOrder
+    protected function partialOrder(): PurchaseOrder
     {
         return PurchaseOrder::create([
             'supplier_id' => $this->supplier->id,
-            'branch_id' => $branch->id,
             'user_id' => $this->admin->id,
             'requested_by_id' => $this->admin->id,
             'requested_at' => now(),
@@ -60,10 +43,9 @@ class TaskWorkflowTest extends QaTestCase
         ]);
     }
 
-    protected function task(Branch $branch, array $overrides = []): WarehouseTask
+    protected function task(array $overrides = []): WarehouseTask
     {
         return WarehouseTask::create(array_merge([
-            'branch_id' => $branch->id,
             'type' => WarehouseTask::TYPE_GENERAL,
             'title' => 'Sweep the loading bay',
             'status' => WarehouseTask::STATUS_OPEN,
@@ -75,12 +57,10 @@ class TaskWorkflowTest extends QaTestCase
     public function test_creating_a_task_notifies_the_assignee_and_lists_it(): void
     {
         Notification::fake();
-        $this->pack($this->warehouse);
         $picker = $this->member();
 
         $this->actingAs($this->admin)
             ->post('/warehousing/tasks', [
-                'branch_id' => $this->warehouse->id,
                 'type' => 'general',
                 'title' => 'Label the new shelves',
                 'assigned_to_id' => $picker->id,
@@ -99,7 +79,7 @@ class TaskWorkflowTest extends QaTestCase
         });
 
         $this->actingAs($picker)
-            ->get('/warehousing?tab=tasks&branch='.$this->warehouse->id)
+            ->get('/warehousing?tab=tasks')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('taskSub', 'mine')
@@ -115,12 +95,11 @@ class TaskWorkflowTest extends QaTestCase
 
     public function test_a_performer_claims_an_unassigned_task_but_not_someone_elses(): void
     {
-        $this->pack($this->warehouse);
         $picker = $this->member();
         $other = $this->member();
 
-        $free = $this->task($this->warehouse);
-        $owned = $this->task($this->warehouse, ['assigned_to_id' => $other->id]);
+        $free = $this->task();
+        $owned = $this->task(['assigned_to_id' => $other->id]);
 
         $this->actingAs($picker)
             ->post("/warehousing/tasks/{$free->id}/start")
@@ -141,10 +120,9 @@ class TaskWorkflowTest extends QaTestCase
     public function test_completing_a_task_closes_it_and_notifies_its_creator(): void
     {
         Notification::fake();
-        $this->pack($this->warehouse);
         $picker = $this->member();
 
-        $task = $this->task($this->warehouse, [
+        $task = $this->task([
             'assigned_to_id' => $picker->id,
             'status' => WarehouseTask::STATUS_IN_PROGRESS,
             'started_at' => now(),
@@ -171,16 +149,15 @@ class TaskWorkflowTest extends QaTestCase
 
     public function test_only_a_manager_can_cancel_and_closed_tasks_land_in_the_done_sub_tab(): void
     {
-        $this->pack($this->warehouse);
         $picker = $this->member();
 
-        $open = $this->task($this->warehouse);
-        $closed = $this->task($this->warehouse, [
+        $open = $this->task();
+        $closed = $this->task([
             'status' => WarehouseTask::STATUS_DONE,
             'completed_at' => now()->subHours(2),
             'completed_by_id' => $this->admin->id,
         ]);
-        $cancelled = $this->task($this->warehouse, [
+        $cancelled = $this->task([
             'status' => WarehouseTask::STATUS_CANCELLED,
             'completed_by_id' => $this->admin->id,
         ]);
@@ -196,10 +173,10 @@ class TaskWorkflowTest extends QaTestCase
             ->post("/warehousing/tasks/{$cancelled->id}/cancel")
             ->assertSessionHasErrors('status');
 
-        $live = $this->task($this->warehouse, ['status' => WarehouseTask::STATUS_DONE]);
+        $live = $this->task(['status' => WarehouseTask::STATUS_DONE]);
 
         $this->actingAs($this->admin)
-            ->get('/warehousing?tab=tasks&branch='.$this->warehouse->id.'&sub=done')
+            ->get('/warehousing?tab=tasks&sub=done')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('taskSub', 'done')
@@ -217,65 +194,47 @@ class TaskWorkflowTest extends QaTestCase
 
     public function test_unknown_sub_tab_falls_back_to_mine_and_linked_work_resolves(): void
     {
-        $this->pack($this->warehouse);
-        $order = $this->partialOrder($this->warehouse);
-        $transfer = StockTransfer::create([
-            'source_branch_id' => $this->warehouse->id,
-            'destination_branch_id' => $this->branch->id,
-            'status' => 'accepted',
-            'transfer_date' => now()->toDateString(),
-            'reference' => 'TR-QA-'.uniqid(),
-            'user_id' => $this->admin->id,
-        ]);
+        $order = $this->partialOrder();
 
-        $this->task($this->warehouse, [
+        $this->task([
             'type' => WarehouseTask::TYPE_PUTAWAY,
             'source_type' => 'purchase_order',
             'source_id' => $order->id,
             'assigned_to_id' => $this->admin->id,
         ]);
-        $this->task($this->warehouse, [
-            'type' => WarehouseTask::TYPE_DISPATCH,
-            'source_type' => 'stock_transfer',
-            'source_id' => $transfer->id,
-            'assigned_to_id' => $this->admin->id,
-        ]);
 
         $this->actingAs($this->admin)
-            ->get('/warehousing?tab=tasks&branch='.$this->warehouse->id.'&sub=bogus')
+            ->get('/warehousing?tab=tasks&sub=bogus')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('taskSub', 'mine')
                 ->where('filters.sub', 'mine')
-                ->has('tasks', 2)
-                ->where('tasks.0.linked.label', $transfer->reference)
-                ->where('tasks.0.linked.open_url', fn ($url) => str_contains($url, 'tab=dispatch'))
-                ->where('tasks.1.linked.label', fn ($label) => str_starts_with($label, $order->po_number))
-                ->where('tasks.1.linked.open_url', fn ($url) => str_contains($url, 'tab=inbound&sub=po'))
+                ->has('tasks', 1)
+                ->where('tasks.0.linked.label', fn ($label) => str_starts_with($label, $order->po_number))
+                ->where('tasks.0.linked.open_url', fn ($url) => str_contains($url, 'tab=inbound&sub=po'))
                 ->where('taskOptions.putaway', fn ($rows) => count($rows) === 1)
                 ->has('taskOptions.count', 0)
-                ->has('taskOptions.dispatch', 1)
+                ->has('taskOptions.dispatch', 0)
                 ->has('taskAssignees', 1)
             );
     }
 
     public function test_global_users_see_everyones_tasks_and_the_team_load(): void
     {
-        $this->pack($this->warehouse);
         $picker = $this->member();
         $other = $this->member();
 
-        $this->task($this->warehouse, ['assigned_to_id' => $picker->id, 'title' => 'Picker work']);
-        $this->task($this->warehouse, [
+        $this->task(['assigned_to_id' => $picker->id, 'title' => 'Picker work']);
+        $this->task([
             'assigned_to_id' => $other->id,
             'title' => 'Other work',
             'due_at' => now()->subDay(),
             'priority' => WarehouseTask::PRIORITY_URGENT,
         ]);
-        $this->task($this->warehouse, ['title' => 'Unclaimed work']);
+        $this->task(['title' => 'Unclaimed work']);
 
         $this->actingAs($this->admin)
-            ->get('/warehousing?tab=tasks&branch='.$this->warehouse->id.'&sub=everyone')
+            ->get('/warehousing?tab=tasks&sub=everyone')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('taskSub', 'everyone')
@@ -293,15 +252,14 @@ class TaskWorkflowTest extends QaTestCase
 
     public function test_everyones_tasks_need_global_access_or_the_permission(): void
     {
-        $this->pack($this->warehouse);
-        $visible = $this->member(null, ['access-tasks', 'view-everyones-tasks']);
+        $visible = $this->member(['access-tasks', 'view-everyones-tasks']);
         $restricted = $this->member();
 
-        $this->task($this->warehouse, ['assigned_to_id' => $visible->id]);
-        $this->task($this->warehouse, ['assigned_to_id' => $this->admin->id]);
+        $this->task(['assigned_to_id' => $visible->id]);
+        $this->task(['assigned_to_id' => $this->admin->id]);
 
         $this->actingAs($restricted)
-            ->get('/warehousing?tab=tasks&branch='.$this->warehouse->id.'&sub=everyone')
+            ->get('/warehousing?tab=tasks&sub=everyone')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('taskSub', 'mine')
@@ -311,7 +269,7 @@ class TaskWorkflowTest extends QaTestCase
                 ->has('tasks', 0));
 
         $this->actingAs($visible)
-            ->get('/warehousing?tab=tasks&branch='.$this->warehouse->id.'&sub=everyone')
+            ->get('/warehousing?tab=tasks&sub=everyone')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('taskSub', 'everyone')
@@ -322,37 +280,11 @@ class TaskWorkflowTest extends QaTestCase
                 )));
     }
 
-    public function test_tasks_are_isolated_to_their_branch_and_feature(): void
-    {
-        $this->pack($this->warehouse);
-        $this->pack($this->branch, 'standard');
-        $picker = $this->member($this->branch);
-
-        $task = $this->task($this->warehouse);
-
-        $this->actingAs($picker)
-            ->post("/warehousing/tasks/{$task->id}/start")
-            ->assertNotFound();
-
-        $this->actingAs($this->admin)
-            ->get('/warehousing?tab=tasks&branch='.$this->warehouse->id.'&sub=everyone')
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page->has('tasks', 1));
-
-        // A branch without the Advanced pack never sees the tab.
-        $this->actingAs($this->admin)
-            ->get('/warehousing?tab=tasks&branch='.$this->branch->id)
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page->where('tab', 'overview'));
-    }
-
     public function test_leaving_a_receipt_putaway_creates_one_deduped_task(): void
     {
-        $this->pack($this->warehouse);
-        $order = $this->partialOrder($this->warehouse);
+        $order = $this->partialOrder();
 
         $payload = [
-            'branch_id' => $this->warehouse->id,
             'source_type' => 'purchase_order',
             'source_id' => $order->id,
             'items' => [
@@ -381,39 +313,19 @@ class TaskWorkflowTest extends QaTestCase
         $this->assertNull($task->assigned_to_id);
     }
 
-    public function test_a_branch_without_team_tasks_skips_the_putaway_task(): void
-    {
-        $this->pack($this->warehouse, 'standard');
-        $order = $this->partialOrder($this->warehouse);
-
-        $this->actingAs($this->admin)
-            ->post('/warehousing/tasks/from-putaway', [
-                'branch_id' => $this->warehouse->id,
-                'source_type' => 'purchase_order',
-                'source_id' => $order->id,
-            ])
-            ->assertRedirect();
-
-        $this->assertSame(0, WarehouseTask::withoutGlobalScopes()->count());
-    }
-
     public function test_a_worker_with_only_perform_tasks_opens_the_tasks_tab(): void
     {
-        $this->pack($this->warehouse);
-
         $worker = User::create([
             'name' => 'QA Van Loader',
             'email' => 'qa.van.loader@example.test',
             'password' => bcrypt('Secret-2026'),
-            'branch_id' => $this->warehouse->id,
-            'is_active' => true,
         ]);
         $worker->givePermissionTo('perform-tasks');
 
-        $task = $this->task($this->warehouse, ['assigned_to_id' => $worker->id]);
+        $task = $this->task(['assigned_to_id' => $worker->id]);
 
         $this->actingAs($worker)
-            ->get('/warehousing?tab=tasks&branch='.$this->warehouse->id)
+            ->get('/warehousing?tab=tasks')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('tab', 'tasks')
@@ -431,19 +343,14 @@ class TaskWorkflowTest extends QaTestCase
 
     public function test_only_members_who_can_open_tasks_can_be_assigned(): void
     {
-        $this->pack($this->warehouse);
-
         $outsider = User::create([
             'name' => 'QA Cashier',
             'email' => 'qa.cashier@example.test',
             'password' => bcrypt('Secret-2026'),
-            'branch_id' => $this->warehouse->id,
-            'is_active' => true,
         ]);
 
         $this->actingAs($this->admin)
             ->post('/warehousing/tasks', [
-                'branch_id' => $this->warehouse->id,
                 'type' => 'general',
                 'title' => 'Restock the till rolls',
                 'assigned_to_id' => $outsider->id,
@@ -454,7 +361,7 @@ class TaskWorkflowTest extends QaTestCase
 
         // The picker only offers the admin, not the permission-less cashier.
         $this->actingAs($this->admin)
-            ->get('/warehousing?tab=tasks&branch='.$this->warehouse->id)
+            ->get('/warehousing?tab=tasks')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->has('taskAssignees', 1)

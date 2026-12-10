@@ -220,8 +220,12 @@ class CompanySettingController extends Controller
 
     public function destroy(CompanySetting $companySetting)
     {
+        if (CompanySetting::count() <= 1) {
+            return redirect()->back()->with('error', 'At least one company profile must remain.');
+        }
+
         if ($companySetting->is_default) {
-            return redirect()->back()->with('error', 'Cannot delete the default profile.');
+            return redirect()->back()->with('error', 'Cannot delete the default profile. Make another profile the default first.');
         }
 
         if ($companySetting->logo_path) {

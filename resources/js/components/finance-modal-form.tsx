@@ -34,7 +34,6 @@ import TagInput from './ui/tag-input';
 // --- TYPES ---
 
 interface UserContext {
-    branch_id: number | null;
     is_global_user: boolean;
 }
 

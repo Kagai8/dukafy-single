@@ -47,7 +47,7 @@
                             <th>Reason</th><th>Voided At</th><th>Type</th>
                             @break
                         @default
-                            <th>Date</th><th>Reference #</th><th>Product</th><th>Branch</th><th class="text-right">Qty</th>
+                            <th>Date</th><th>Reference #</th><th>Product</th><th class="text-right">Qty</th>
                             <th class="text-right">Unit Price</th><th class="text-right">Total</th>
                             <th class="text-right">Unit Cost</th><th class="text-right">Gross Profit</th>
                     @endswitch
@@ -102,7 +102,6 @@
                                 <td>{{ $row->created_at ?? '—' }}</td>
                                 <td class="code-cell">{{ $row->reference_no ?? '—' }}</td>
                                 <td class="font-bold">{{ $row->product_name ?? '—' }}</td>
-                                <td>{{ $row->branch_name ?? '—' }}</td>
                                 <td class="text-right">{{ (int) $row->quantity }}</td>
                                 <td class="text-right amount">{{ number_format((float) $row->unit_price, 2) }}</td>
                                 <td class="text-right amount">{{ number_format((float) $row->total_price, 2) }}</td>

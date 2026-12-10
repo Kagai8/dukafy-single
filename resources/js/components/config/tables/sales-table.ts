@@ -29,11 +29,6 @@ export const SalesTableConfig = {
         },
         // 🟢 ADDED STORE COLUMN
         {
-            label: 'Branch',
-            key: 'branch_name',
-            className: 'p-4 border font-medium text-muted-foreground',
-        },
-        {
             label: 'Source',
             key: 'source_type_label',
             className: 'p-4 border text-center text-sm font-semibold',

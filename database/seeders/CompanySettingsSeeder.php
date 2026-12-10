@@ -25,7 +25,7 @@ class CompanySettingsSeeder extends Seeder
                 'logo_path' => null,
                 'receipt_footer' => 'Thank you for your business.',
                 'is_default' => true,
-                'modules' => [\App\Models\CompanySetting::MODULE_WAREHOUSING => true],
+                'modules' => [CompanySetting::MODULE_WAREHOUSING => true],
             ]
         );
 

@@ -8,13 +8,6 @@ export const ProfitLossFilters: FilterDefinition[] = [
         fields: ['start_date', 'end_date'],
     },
     {
-        id: 'branch_id',
-        label: 'Branch Location',
-        type: 'select',
-        lookupKey: 'branches',
-        placeholder: 'All Branches',
-    },
-    {
         id: 'customer_id',
         label: 'Customer',
         type: 'select',

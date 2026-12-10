@@ -84,8 +84,6 @@ const statusLabel: Record<CountRow['status'], string> = {
 };
 
 export function CountsTab({
-    branchId,
-    branchName,
     sub,
     counts,
     scopes,
@@ -93,8 +91,6 @@ export function CountsTab({
     can,
     detail,
 }: {
-    branchId: number;
-    branchName: string;
     sub: CountSub;
     counts: CountRow[];
     scopes: CountScopes;
@@ -141,7 +137,6 @@ export function CountsTab({
         router.post(
             '/warehousing/counts',
             {
-                branch_id: branchId,
                 scope,
                 warehouse_location_id:
                     scope === 'product' ? null : Number(locationId),
@@ -189,14 +184,14 @@ export function CountsTab({
     const openSheet = (id: number) =>
         router.get(
             '/warehousing',
-            { branch: branchId, tab: 'counts', sub, count: id },
+            { tab: 'counts', sub, count: id },
             { preserveScroll: true, preserveState: true },
         );
 
     const backToList = () =>
         router.get(
             '/warehousing',
-            { branch: branchId, tab: 'counts', sub },
+            { tab: 'counts', sub },
             { preserveScroll: true, preserveState: true },
         );
 
@@ -205,7 +200,7 @@ export function CountsTab({
 
         router.get(
             '/warehousing',
-            { branch: branchId, tab: 'counts', sub: next },
+            { tab: 'counts', sub: next },
             { preserveScroll: true, preserveState: true },
         );
     };
@@ -314,14 +309,12 @@ export function CountsTab({
                             ) : (
                                 <ClipboardList className="h-4 w-4 text-primary" />
                             )}
-                            {isHistory
-                                ? `Count history in ${branchName}`
-                                : `Cycle counts in ${branchName}`}
+                            {isHistory ? 'Count history' : 'Cycle counts'}
                         </h2>
                         <p className="mt-0.5 text-[11.5px] text-muted-foreground">
                             {isHistory
                                 ? 'Posted and cancelled sheets, newest first — each one is the evidence of a count that closed.'
-                                : 'Start a sheet for a bin, a zone or the whole branch, print it blind, then record what was actually found.'}
+                                : 'Start a sheet for a bin, a zone or the whole store, print it blind, then record what was actually found.'}
                         </p>
                     </div>
                     {!isHistory && can.performCounts && (
@@ -354,7 +347,7 @@ export function CountsTab({
                         <p className="max-w-[340px] text-[11.5px] text-muted-foreground">
                             {isHistory
                                 ? 'Posted and cancelled sheets land here as read-only evidence, newest first.'
-                                : 'Open a count for a bin, zone or the whole branch to print a blind sheet with every line to check.'}
+                                : 'Open a count for a bin, zone or the whole store to print a blind sheet with every line to check.'}
                         </p>
                         {!isHistory && can.performCounts && (
                             <Button
@@ -658,7 +651,7 @@ export function CountsTab({
                                 </SelectTrigger>
                                 <SelectContent>
                                     <SelectItem value="product">
-                                        Whole branch · every product line
+                                        Whole store · every product line
                                     </SelectItem>
                                     {scopes.zones.length > 0 && (
                                         <SelectItem value="zone">
@@ -725,7 +718,7 @@ export function CountsTab({
 
                         {!hasLocations && (
                             <p className="rounded-lg border border-dashed border-border px-3 py-2 text-[11px] text-muted-foreground">
-                                This branch has no zones or bins yet, so counts
+                                This store has no zones or bins yet, so counts
                                 cover the whole product list.
                             </p>
                         )}

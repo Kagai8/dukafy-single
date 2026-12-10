@@ -28,12 +28,6 @@ export const ProfitLossTableConfig = {
             sortable: true,
         },
         {
-            label: 'Branch',
-            key: 'branch_name',
-            className: 'p-4 border text-sm',
-            sortable: true,
-        },
-        {
             label: 'Qty',
             key: 'quantity',
             className: 'p-4 border text-center',

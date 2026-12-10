@@ -11,6 +11,8 @@ use App\Models\PaymentToCustomer;
 use App\Models\PosSale;
 use App\Models\Sale;
 use App\Support\MoneyTrail;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\PermissionRegistrar;
 
 /**
  * QA: the money trail — what settled, what was cash, and what may go back out.
@@ -170,10 +172,9 @@ class MoneyTrailTest extends QaTestCase
         $this->actingAs($this->admin)->post(route('invoices.post', $invoice));
         $invoice->refresh();
         $item = $invoice->items()->firstOrFail();
-        $before = $this->qty($this->productA, $this->warehouse);
+        $before = $this->qty($this->productA);
 
         $this->actingAs($this->admin)->post(route('returns.store'), [
-            'branch_id' => $invoice->branch_id,
             'source_type' => 'invoice',
             'source_id' => $invoice->id,
             'settlement' => 'refund',
@@ -188,7 +189,7 @@ class MoneyTrailTest extends QaTestCase
             ],
         ])->assertSessionHasErrors();
 
-        $this->assertSame($before, $this->qty($this->productA, $this->warehouse), 'A rejected refund must not restock.');
+        $this->assertSame($before, $this->qty($this->productA), 'A rejected refund must not restock.');
         $this->assertSame(0, PaymentToCustomer::withoutGlobalScopes()->where('type', 'refund')->count());
     }
 
@@ -204,7 +205,6 @@ class MoneyTrailTest extends QaTestCase
 
         $this->assertSame('active', $debt->status);
         $this->assertEquals(200, (float) $debt->balance);
-        $this->assertEquals($invoice->branch_id, $debt->branch_id);
     }
 
     public function test_debt_repayment_settles_the_debt_and_the_invoice(): void
@@ -268,9 +268,9 @@ class MoneyTrailTest extends QaTestCase
         $this->actingAs($this->admin)->post(route('invoices.post', $invoice));
         $this->pay($invoice->fresh(), 150); // 100 settles, 50 change
 
-        $permission = \Spatie\Permission\Models\Permission::firstOrCreate(['name' => 'access-financial-reports']);
+        $permission = Permission::firstOrCreate(['name' => 'access-financial-reports']);
         $this->admin->givePermissionTo($permission);
-        app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
 
         $this->actingAs($this->admin)
             ->get(route('financial-reports.index', ['tab' => 'payments']))

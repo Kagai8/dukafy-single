@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use App\Models\Scopes\BranchScope;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -36,7 +35,6 @@ class DockBooking extends Model
     public const CLOSED_STATUSES = [self::STATUS_COMPLETED, self::STATUS_CANCELLED];
 
     protected $fillable = [
-        'branch_id',
         'warehouse_dock_id',
         'direction',
         'starts_at',
@@ -45,7 +43,6 @@ class DockBooking extends Model
         'vehicle_id',
         'supplier_delivery_schedule_id',
         'purchase_order_id',
-        'stock_transfer_id',
         'created_by_id',
         'checked_in_at',
         'completed_at',
@@ -58,16 +55,6 @@ class DockBooking extends Model
         'checked_in_at' => 'datetime',
         'completed_at' => 'datetime',
     ];
-
-    protected static function booted(): void
-    {
-        static::addGlobalScope(new BranchScope);
-    }
-
-    public function branch(): BelongsTo
-    {
-        return $this->belongsTo(Branch::class);
-    }
 
     public function dock(): BelongsTo
     {
@@ -87,11 +74,6 @@ class DockBooking extends Model
     public function purchaseOrder(): BelongsTo
     {
         return $this->belongsTo(PurchaseOrder::class);
-    }
-
-    public function stockTransfer(): BelongsTo
-    {
-        return $this->belongsTo(StockTransfer::class);
     }
 
     public function createdBy(): BelongsTo
@@ -118,7 +100,7 @@ class DockBooking extends Model
 
     private static function closeForSource(string $column, int $sourceId, string $status): int
     {
-        if (! in_array($column, ['purchase_order_id', 'stock_transfer_id', 'supplier_delivery_schedule_id'], true)) {
+        if (! in_array($column, ['purchase_order_id', 'supplier_delivery_schedule_id'], true)) {
             throw new \InvalidArgumentException("Unsupported dock source column [{$column}].");
         }
 

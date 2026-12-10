@@ -11,7 +11,11 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia; // Import PDF
-use Maatwebsite\Excel\Facades\Excel; // Import Excel
+use Maatwebsite\Excel\Concerns\FromCollection;
+use Maatwebsite\Excel\Concerns\WithHeadings;
+use Maatwebsite\Excel\Facades\Excel;
+
+ // Import Excel
 
 class StockAdjustmentController extends Controller
 {
@@ -32,7 +36,7 @@ class StockAdjustmentController extends Controller
         // Base query with relationships
         // Manual corrections only; bin moves and cycle-count variances belong to
         // the History tab where they are shown with their own movement labels.
-        $query = StockAdjustment::with(['product', 'branch', 'user', 'adjustmentReason'])
+        $query = StockAdjustment::with(['product', 'user', 'adjustmentReason'])
             ->whereNotIn('movement_type', [StockLedger::RELOCATION, StockLedger::CYCLE_COUNT]);
 
         // Date Filtering Logic
@@ -54,7 +58,6 @@ class StockAdjustmentController extends Controller
                 $q->whereHas('product', fn ($sq) => $sq->where('name', 'ilike', "%{$search}%")
                     ->orWhere('sku', 'ilike', "%{$search}%")
                     ->orWhere('barcode', 'ilike', "%{$search}%"))
-                    ->orWhereHas('branch', fn ($sq) => $sq->where('name', 'ilike', "%{$search}%"))
                     ->orWhereHas('user', fn ($sq) => $sq->where('name', 'ilike', "%{$search}%"))
                     ->orWhereHas('adjustmentReason', fn ($sq) => $sq->where('name', 'ilike', "%{$search}%"));
             });
@@ -72,7 +75,6 @@ class StockAdjustmentController extends Controller
             'reason' => $adjustment->adjustmentReason->name ?? 'N/A', // Added null safety
             'product_name' => $adjustment->product->name ?? 'N/A',
             'product_sku' => $adjustment->product->sku ?? null,
-            'branch_name' => $adjustment->branch->name ?? 'N/A',
             'adjusted_by' => $adjustment->user->name ?? 'N/A',
             'created_at' => optional($adjustment->created_at)->toDateTimeString(),
         ]);
@@ -100,7 +102,7 @@ class StockAdjustmentController extends Controller
         ]);
 
         // 2. Fetch the target Stock record (with product relation for error message)
-        $stock = Stock::with('product', 'branch')->findOrFail($validated['stock_id']);
+        $stock = Stock::with('product')->findOrFail($validated['stock_id']);
 
         Quantity::guardProduct($stock->product, $validated['quantity'], 'quantity', $stock->product->name);
 
@@ -110,7 +112,6 @@ class StockAdjustmentController extends Controller
 
             $updated = StockLedger::post(
                 (int) $stock->product_id,
-                (int) $stock->branch_id,
                 $validated['type'] === 'in' ? $adjustmentQuantity : -1 * $adjustmentQuantity,
                 StockLedger::ADJUSTMENT,
                 null,
@@ -122,7 +123,7 @@ class StockAdjustmentController extends Controller
             $newStock = $updated->current_stock;
 
             $action = $validated['type'] === 'in' ? 'increased' : 'decreased';
-            $message = "Stock successfully {$action} by ".Quantity::format($adjustmentQuantity).' '.strtolower($stock->product->unit?->name ?? 'units').'. New stock is '.Quantity::format($newStock)." for {$stock->product->name} at {$stock->branch->name}.";
+            $message = "Stock successfully {$action} by ".Quantity::format($adjustmentQuantity).' '.strtolower($stock->product->unit?->name ?? 'units').'. New stock is '.Quantity::format($newStock)." for {$stock->product->name}.";
 
             return redirect()
                 ->route('stocks.index')
@@ -142,7 +143,7 @@ class StockAdjustmentController extends Controller
      */
     public function exportSinglePdf(StockAdjustment $adjustment)
     {
-        $adjustment->load(['product', 'branch', 'user', 'adjustmentReason']);
+        $adjustment->load(['product', 'user', 'adjustmentReason']);
 
         $pdf = Pdf::loadView('stock_adjustments.single-adjustment', compact('adjustment'))
             ->setPaper('a4', 'portrait');
@@ -155,10 +156,10 @@ class StockAdjustmentController extends Controller
      */
     public function exportSingleExcel(StockAdjustment $adjustment)
     {
-        $adjustment->load(['product', 'branch', 'user', 'adjustmentReason']);
+        $adjustment->load(['product', 'user', 'adjustmentReason']);
 
         return Excel::download(
-            new class($adjustment) implements \Maatwebsite\Excel\Concerns\FromCollection, \Maatwebsite\Excel\Concerns\WithHeadings
+            new class($adjustment) implements FromCollection, WithHeadings
             {
                 protected $adjustment;
 
@@ -173,7 +174,6 @@ class StockAdjustmentController extends Controller
                         'ID' => $this->adjustment->id,
                         'Date' => optional($this->adjustment->created_at)->format('d M Y H:i'),
                         'Product' => $this->adjustment->product->name ?? 'N/A',
-                        'Branch' => $this->adjustment->branch->name ?? 'N/A',
                         'Type' => strtoupper($this->adjustment->type),
                         'Reason' => $this->adjustment->adjustmentReason->name ?? 'N/A',
                         'Quantity' => $this->adjustment->quantity,
@@ -186,7 +186,7 @@ class StockAdjustmentController extends Controller
 
                 public function headings(): array
                 {
-                    return ['ID', 'Date', 'Product', 'Branch', 'Type', 'Reason', 'Quantity', 'Old Stock', 'New Stock', 'Adjusted By', 'Notes'];
+                    return ['ID', 'Date', 'Product', 'Type', 'Reason', 'Quantity', 'Old Stock', 'New Stock', 'Adjusted By', 'Notes'];
                 }
             },
             "adjustment_record_{$adjustment->id}.xlsx"
@@ -199,7 +199,7 @@ class StockAdjustmentController extends Controller
     public function bulkExportPDF(Request $request)
     {
         $ids = array_values(array_filter(explode(',', (string) $request->input('ids', '')), fn ($id) => $id !== ''));
-        $adjustments = StockAdjustment::whereIn('id', $ids)->with(['product', 'branch', 'user', 'adjustmentReason'])->get();
+        $adjustments = StockAdjustment::whereIn('id', $ids)->with(['product', 'user', 'adjustmentReason'])->get();
 
         if ($adjustments->isEmpty()) {
             return back()->with('error', 'No adjustment records selected for export.');
@@ -217,14 +217,14 @@ class StockAdjustmentController extends Controller
     public function bulkExportExcel(Request $request)
     {
         $ids = array_values(array_filter(explode(',', (string) $request->input('ids', '')), fn ($id) => $id !== ''));
-        $adjustments = StockAdjustment::whereIn('id', $ids)->with(['product', 'branch', 'user', 'adjustmentReason'])->get();
+        $adjustments = StockAdjustment::whereIn('id', $ids)->with(['product', 'user', 'adjustmentReason'])->get();
 
         if ($adjustments->isEmpty()) {
             return back()->with('error', 'No adjustment records selected for export.');
         }
 
         return Excel::download(
-            new class($adjustments) implements \Maatwebsite\Excel\Concerns\FromCollection, \Maatwebsite\Excel\Concerns\WithHeadings
+            new class($adjustments) implements FromCollection, WithHeadings
             {
                 protected $adjustments;
 
@@ -239,7 +239,6 @@ class StockAdjustmentController extends Controller
                         'ID' => $adjustment->id,
                         'Date' => optional($adjustment->created_at)->format('d M Y H:i'),
                         'Product' => $adjustment->product->name ?? 'N/A',
-                        'Branch' => $adjustment->branch->name ?? 'N/A',
                         'Type' => strtoupper($adjustment->type),
                         'Reason' => $adjustment->adjustmentReason->name ?? 'N/A',
                         'Quantity' => $adjustment->quantity,
@@ -252,7 +251,7 @@ class StockAdjustmentController extends Controller
 
                 public function headings(): array
                 {
-                    return ['ID', 'Date', 'Product', 'Branch', 'Type', 'Reason', 'Quantity', 'Old Stock', 'New Stock', 'Adjusted By', 'Notes'];
+                    return ['ID', 'Date', 'Product', 'Type', 'Reason', 'Quantity', 'Old Stock', 'New Stock', 'Adjusted By', 'Notes'];
                 }
             },
             'stock_adjustment_audit.xlsx'

@@ -15,9 +15,9 @@ class SuperAdminRoleSeeder extends Seeder
             [
                 'label' => 'Super Administrator',
                 'guard_name' => 'web',
-                'all_branch_access' => true,
+                'full_store_access' => true,
                 'is_active' => true,
-                'description' => 'Role with full permissions across all branches.',
+                'description' => 'Role with full permissions across the whole store.',
             ]
         );
 

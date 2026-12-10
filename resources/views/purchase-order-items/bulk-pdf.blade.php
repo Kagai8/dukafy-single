@@ -40,7 +40,6 @@
                 <th width="10%">Date</th>
                 <th width="12%">PO Ref</th>
                 <th width="15%">Supplier</th>
-                <th width="12%">Branch</th>
                 <th width="20%">Product</th>
                 <th width="10%">SKU</th>
                 <th width="8%" class="text-right">Qty</th>
@@ -53,7 +52,6 @@
                     <td>{{ $item->purchaseOrder->order_date ? $item->purchaseOrder->order_date->format('d M Y') : '-' }}</td>
                     <td class="ref-cell">{{ $item->purchaseOrder->po_number }}</td>
                     <td>{{ $item->purchaseOrder->supplier->name ?? '-' }}</td>
-                    <td>{{ $item->purchaseOrder->branch->name ?? '-' }}</td>
                     <td>{{ $item->product->name }}</td>
                     <td>{{ $item->product->sku }}</td>
                     <td align="right">{{ $item->quantity_ordered }}</td>

@@ -15,7 +15,6 @@ class SupplierBill extends Model
     public const STATUS_PAID = 'paid';
 
     protected $fillable = [
-        'branch_id',
         'supplier_id',
         'user_id',
         'reference',
@@ -33,11 +32,6 @@ class SupplierBill extends Model
         'amount' => 'decimal:2',
         'paid_amount' => 'decimal:2',
     ];
-
-    public function branch(): BelongsTo
-    {
-        return $this->belongsTo(Branch::class);
-    }
 
     public function supplier(): BelongsTo
     {

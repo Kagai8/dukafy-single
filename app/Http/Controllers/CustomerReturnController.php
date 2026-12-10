@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Models\AdjustmentReason;
-use App\Models\Branch;
 use App\Models\Customer;
 use App\Models\CustomerReturn;
 use App\Models\CustomerReturnItem;
@@ -30,27 +29,17 @@ use RuntimeException;
 
 /**
  * Customer returns: a partial, line-level return against an invoice or a POS
- * receipt, or a walk-in return at a branch that sells to customers. Restocked
- * lines go back through the stock ledger; damaged lines never re-enter stock.
+ * receipt, or a walk-in return in the store. Restocked lines go back through
+ * the stock ledger; damaged lines never re-enter stock.
  */
 class CustomerReturnController extends Controller
 {
     public function index(Request $request): Response
     {
         $user = $request->user();
-        $branches = $this->branchOptions($user);
-        $branchId = (int) ($request->input('branch_id') ?: ($user->isGlobal() ? 0 : $user->branch_id));
-
-        if ($branchId && ! $branches->pluck('id')->contains($branchId)) {
-            $branchId = 0;
-        }
 
         $query = CustomerReturn::query()
-            ->with(['branch:id,name,code', 'customer:id,name,number', 'user:id,name', 'items.product:id,name,sku']);
-
-        if ($branchId) {
-            $query->where('branch_id', $branchId);
-        }
+            ->with(['customer:id,name,number', 'user:id,name', 'items.product:id,name,sku']);
 
         if ($search = trim((string) $request->input('search'))) {
             $query->where(function ($inner) use ($search) {
@@ -107,7 +96,6 @@ class CustomerReturnController extends Controller
         return Inertia::render('returns/index', [
             'returns' => $returns,
             'stats' => $stats,
-            'branches' => $branches,
             'products' => Product::query()
                 ->where('is_active', true)
                 ->orderBy('name')
@@ -131,7 +119,6 @@ class CustomerReturnController extends Controller
                 'date_to' => $request->input('date_to'),
                 'settlement' => $request->input('settlement'),
                 'status' => $request->input('status'),
-                'branch_id' => $branchId ?: null,
             ],
             'can' => [
                 'process' => $user->can('process-customer-returns'),
@@ -147,18 +134,15 @@ class CustomerReturnController extends Controller
         $data = $request->validate([
             'source' => ['required', Rule::in(['invoice', 'pos'])],
             'q' => ['required', 'string', 'min:1', 'max:60'],
-            'branch_id' => ['nullable', 'integer'],
         ]);
 
         $needle = '%'.trim($data['q']).'%';
-        $branchId = $data['branch_id'] ?? null;
 
         if ($data['source'] === 'invoice') {
             $invoices = Invoice::query()
                 ->with(['items.product:id,name,sku', 'customer:id,name'])
                 ->where('status', 'posted')
                 ->where('invoice_number', 'ilike', $needle)
-                ->when($branchId, fn ($query) => $query->where('branch_id', $branchId))
                 ->orderByDesc('invoice_date')
                 ->limit(8)
                 ->get();
@@ -195,7 +179,6 @@ class CustomerReturnController extends Controller
             ->with(['items.product:id,name,sku', 'customer:id,name'])
             ->where('status', 'completed')
             ->where('receipt_number', 'ilike', $needle)
-            ->when($branchId, fn ($query) => $query->where('branch_id', $branchId))
             ->orderByDesc('id')
             ->limit(8)
             ->get();
@@ -242,7 +225,6 @@ class CustomerReturnController extends Controller
     public function store(Request $request)
     {
         $data = $request->validate([
-            'branch_id' => ['required', 'integer'],
             'customer_id' => ['nullable', 'integer', 'exists:customers,id'],
             'source_type' => ['nullable', Rule::in(['invoice', 'pos'])],
             'source_id' => ['nullable', 'integer', 'required_with:source_type'],
@@ -262,38 +244,32 @@ class CustomerReturnController extends Controller
             'items.*.serials.*' => ['nullable', 'string', 'max:120'],
         ]);
 
-        $branch = $this->branchInScope($request, (int) $data['branch_id']);
         $sourceType = $data['source_type'] ?? null;
         $invoice = null;
         $posSale = null;
 
         if ($sourceType === 'invoice') {
             $invoice = Invoice::query()->with('items')->find((int) $data['source_id']);
-            abort_unless($invoice && (int) $invoice->branch_id === (int) $branch->id, 403, 'That invoice belongs to another branch.');
+            abort_unless($invoice, 404, 'That invoice could not be found.');
             abort_unless($invoice->status === 'posted', 422, 'Only posted invoices can be returned against.');
         } elseif ($sourceType === 'pos') {
             $posSale = PosSale::query()->with('items')->find((int) $data['source_id']);
-            abort_unless($posSale && (int) $posSale->branch_id === (int) $branch->id, 403, 'That receipt belongs to another branch.');
-        } elseif (! $branch->sells_to_customers) {
-            throw ValidationException::withMessages([
-                'branch_id' => 'This branch does not sell to customers, so a walk-in return cannot be recorded here.',
-            ]);
+            abort_unless($posSale, 404, 'That receipt could not be found.');
         }
 
-        $lines = $this->resolveLines($data['items'], $invoice, $posSale, (int) $branch->id);
+        $lines = $this->resolveLines($data['items'], $invoice, $posSale);
         $total = round(array_sum(array_column($lines, 'amount')), 2);
 
-        // Damaged units never re-enter sellable stock. If the branch keeps a
+        // Damaged units never re-enter sellable stock. If the store keeps a
         // quarantine bin, record where they physically sit so the floor staff
         // can find and dispose of them.
         $quarantineBin = WarehouseLocation::query()
-            ->where('branch_id', $branch->id)
             ->where('kind', WarehouseLocation::KIND_BIN)
             ->where('is_quarantine', true)
             ->where('is_active', true)
             ->first();
 
-        $return = DB::transaction(function () use ($request, $data, $branch, $invoice, $posSale, $sourceType, $lines, $total, $quarantineBin) {
+        $return = DB::transaction(function () use ($request, $data, $invoice, $posSale, $sourceType, $lines, $total, $quarantineBin) {
             // Lock the source document first so two cashiers cannot both return
             // the same units; resolve the lines again against the locked rows.
             if ($invoice) {
@@ -306,7 +282,7 @@ class CustomerReturnController extends Controller
             }
 
             if ($invoice || $posSale) {
-                $lines = $this->resolveLines($data['items'], $invoice, $posSale, (int) $branch->id);
+                $lines = $this->resolveLines($data['items'], $invoice, $posSale);
                 $total = round(array_sum(array_column($lines, 'amount')), 2);
             }
 
@@ -329,7 +305,6 @@ class CustomerReturnController extends Controller
             }
 
             $return = CustomerReturn::create([
-                'branch_id' => $branch->id,
                 'customer_id' => $data['customer_id']
                     ?? $invoice?->customer_id
                     ?? $posSale?->customer_id,
@@ -384,7 +359,6 @@ class CustomerReturnController extends Controller
                     if ($product) {
                         SaleStock::restore(
                             $product,
-                            (int) $branch->id,
                             Quantity::normalize($line['quantity']),
                             StockLedger::CUSTOMER_RETURN,
                             $return,
@@ -405,7 +379,6 @@ class CustomerReturnController extends Controller
                             if ($component) {
                                 SaleStock::restore(
                                     $component,
-                                    (int) $branch->id,
                                     Quantity::normalize($line['quantity'] * (float) ($addon['quantity'] ?? 0)),
                                     StockLedger::CUSTOMER_RETURN,
                                     $return,
@@ -495,8 +468,6 @@ class CustomerReturnController extends Controller
      */
     public function cancel(Request $request, CustomerReturn $customerReturn)
     {
-        $this->branchInScope($request, $customerReturn->branch_id);
-
         abort_unless(
             $customerReturn->status === CustomerReturn::STATUS_ACTIVE,
             422,
@@ -542,7 +513,6 @@ class CustomerReturnController extends Controller
                     if ($product) {
                         SaleStock::sell(
                             $product,
-                            (int) $customerReturn->branch_id,
                             Quantity::normalize($item->quantity),
                             StockLedger::CUSTOMER_RETURN_CANCELLED,
                             $customerReturn,
@@ -561,7 +531,6 @@ class CustomerReturnController extends Controller
                             if ($component) {
                                 SaleStock::sell(
                                     $component,
-                                    (int) $customerReturn->branch_id,
                                     Quantity::normalize($item->quantity * (float) ($addon['quantity'] ?? 0)),
                                     StockLedger::CUSTOMER_RETURN_CANCELLED,
                                     $customerReturn,
@@ -578,7 +547,6 @@ class CustomerReturnController extends Controller
 
                 if ($customerReturn->settlement === CustomerReturn::SETTLEMENT_REFUND && (float) $customerReturn->refunded_amount > 0) {
                     PaymentToCustomer::create([
-                        'branch_id' => $customerReturn->branch_id,
                         'user_id' => $userId,
                         'customer_id' => $customerReturn->customer_id,
                         'invoice_id' => $customerReturn->source_type === Invoice::class ? $customerReturn->source_id : null,
@@ -638,7 +606,7 @@ class CustomerReturnController extends Controller
     /**
      * @return array<int, array{product_id: int, invoice_item_id: ?int, pos_sale_item_id: ?int, quantity: float, unit_price: float, amount: float, disposition: string}>
      */
-    private function resolveLines(array $inputs, ?Invoice $invoice, ?PosSale $posSale, int $branchId): array
+    private function resolveLines(array $inputs, ?Invoice $invoice, ?PosSale $posSale): array
     {
         $invoiceItems = $invoice?->items->keyBy('id');
         $posItems = $posSale?->items->keyBy('id');
@@ -729,7 +697,6 @@ class CustomerReturnController extends Controller
                     $quantity,
                     $serialized,
                     (int) $item->id,
-                    (int) $posSale->branch_id,
                 );
 
                 $cursor = 0;
@@ -771,7 +738,6 @@ class CustomerReturnController extends Controller
                     $quantity,
                     $serialized,
                     null,
-                    (int) $branchId,
                     (int) $product->id,
                 );
 
@@ -819,7 +785,6 @@ class CustomerReturnController extends Controller
         float $quantity,
         bool $serialized,
         ?int $posItemId,
-        int $branchId,
         ?int $productId = null,
     ): array {
         if (! $serialized) {
@@ -852,7 +817,6 @@ class CustomerReturnController extends Controller
         }
 
         $units = StockSerial::query()
-            ->where('branch_id', $branchId)
             ->where('status', StockSerial::STATUS_SOLD)
             ->when($posItemId, fn ($query) => $query->where('pos_sale_item_id', $posItemId))
             ->when($productId, fn ($query) => $query->where('product_id', $productId))
@@ -974,46 +938,12 @@ class CustomerReturnController extends Controller
             ->update(['status' => 'completed']);
     }
 
-    private function branchInScope(Request $request, int $branchId): Branch
-    {
-        $query = Branch::query()->whereKey($branchId);
-
-        if (! $request->user()->isGlobal()) {
-            $query->whereKey($request->user()->branch_id ?? 0);
-        }
-
-        $branch = $query->first();
-
-        abort_unless($branch, 403, 'That branch is outside your scope.');
-
-        return $branch;
-    }
-
-    private function branchOptions($user)
-    {
-        $query = Branch::query()->where('is_active', true)->orderBy('name');
-
-        if (! $user->isGlobal()) {
-            $query->whereKey($user->branch_id ?? 0);
-        }
-
-        return $query->get(['id', 'name', 'code', 'sells_to_customers'])
-            ->map(fn (Branch $branch) => [
-                'id' => $branch->id,
-                'name' => $branch->name,
-                'code' => $branch->code,
-                'sells_to_customers' => (bool) $branch->sells_to_customers,
-            ]);
-    }
-
     private function row(CustomerReturn $return): array
     {
         return [
             'id' => $return->id,
             'return_number' => $return->return_number,
             'return_date' => $return->return_date?->format('Y-m-d'),
-            'branch' => $return->branch?->name,
-            'branch_code' => $return->branch?->code,
             'customer' => $return->customer?->name ?? 'Walk-in customer',
             'customer_number' => $return->customer?->number,
             'source_type' => $return->source_type === Invoice::class ? 'Invoice' : ($return->source_type === PosSale::class ? 'POS receipt' : 'Walk-in'),

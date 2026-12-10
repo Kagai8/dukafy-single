@@ -25,23 +25,20 @@ import { AlertTriangle, Loader2, Plus, Search, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { route } from 'ziggy-js';
 import {
-    type SupplierBranchOption,
-    type SupplierBranchStock,
     type SupplierLine,
     type SupplierLookupDoc,
     type SupplierOption,
     type SupplierProductOption,
+    type SupplierStock,
 } from './types';
 
 interface CreateSupplierReturnDialogProps {
     open: boolean;
     onOpenChange: (open: boolean) => void;
-    branches: SupplierBranchOption[];
     suppliers: SupplierOption[];
     products: SupplierProductOption[];
     reasons: string[];
-    branchStocks: SupplierBranchStock[];
-    defaultBranchId?: number | null;
+    stockLevels: SupplierStock[];
 }
 
 type Mode = 'po' | 'standalone';
@@ -61,14 +58,11 @@ const emptyLine = (key: number): SupplierLine => ({
 export function CreateSupplierReturnDialog({
     open,
     onOpenChange,
-    branches,
     suppliers,
     products,
     reasons,
-    branchStocks,
-    defaultBranchId,
+    stockLevels,
 }: CreateSupplierReturnDialogProps) {
-    const [branchId, setBranchId] = useState('');
     const [mode, setMode] = useState<Mode>('po');
     const [sourceQuery, setSourceQuery] = useState('');
     const [lookupLoading, setLookupLoading] = useState(false);
@@ -88,11 +82,6 @@ export function CreateSupplierReturnDialog({
     useEffect(() => {
         if (!open) return;
 
-        setBranchId(
-            defaultBranchId
-                ? String(defaultBranchId)
-                : String(branches[0]?.id ?? ''),
-        );
         setMode('po');
         setSourceQuery('');
         setResults([]);
@@ -106,18 +95,17 @@ export function CreateSupplierReturnDialog({
         setReasonOther('');
         setNotes('');
         setErrors({});
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [open]);
 
     const stockIndex = useMemo(() => {
         const map = new Map<string, number>();
 
-        branchStocks.forEach((row) => {
-            map.set(`${row.branch_id}:${row.product_id}`, row.current_stock);
+        stockLevels.forEach((row) => {
+            map.set(String(row.product_id), row.current_stock);
         });
 
         return map;
-    }, [branchStocks]);
+    }, [stockLevels]);
 
     const docLines = useMemo(
         () =>
@@ -148,15 +136,14 @@ export function CreateSupplierReturnDialog({
                 return;
             }
 
-            const available =
-                stockIndex.get(`${branchId}:${line.product_id}`) ?? 0;
+            const available = stockIndex.get(String(line.product_id)) ?? 0;
 
             if (line.quantity > available) {
                 issues.set(
                     line.key,
                     available === 0
-                        ? 'None of this product is on hand at this branch.'
-                        : `Only ${available} on hand at this branch.`,
+                        ? 'None of this product is on hand at the store.'
+                        : `Only ${available} on hand at the store.`,
                 );
 
                 return;
@@ -168,7 +155,7 @@ export function CreateSupplierReturnDialog({
         });
 
         return issues;
-    }, [mode, lines, stockIndex, branchId]);
+    }, [mode, lines, stockIndex]);
 
     const hasStockIssue = stockIssues.size > 0;
 
@@ -184,8 +171,7 @@ export function CreateSupplierReturnDialog({
             (sum, item) => sum + item.take * item.unit_cost,
             0,
         );
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [mode, lines, docLines]);
+    }, [mode, validLines, docLines]);
 
     useEffect(() => {
         if (!open || mode !== 'po' || doc) return;
@@ -212,7 +198,6 @@ export function CreateSupplierReturnDialog({
                     {
                         params: {
                             q: query,
-                            branch_id: branchId || undefined,
                         },
                     },
                 );
@@ -238,7 +223,7 @@ export function CreateSupplierReturnDialog({
             cancelled = true;
             clearTimeout(timer);
         };
-    }, [sourceQuery, branchId, mode, open, doc]);
+    }, [sourceQuery, mode, open, doc]);
 
     const resetDoc = () => {
         setDoc(null);
@@ -279,8 +264,6 @@ export function CreateSupplierReturnDialog({
     const handleSubmit = () => {
         const next: Record<string, string> = {};
 
-        if (!branchId)
-            next.branch_id = 'Choose the branch sending the goods back.';
         if (mode === 'po' && !doc) {
             next.purchase_order_id =
                 'Search for the purchase order and pick it.';
@@ -293,7 +276,7 @@ export function CreateSupplierReturnDialog({
         }
         if (mode === 'standalone' && hasStockIssue) {
             next.items =
-                'Some lines exceed the stock on hand at this branch. Adjust the quantities first.';
+                'Some lines exceed the stock on hand at the store. Adjust the quantities first.';
         }
         if (reasonChoice === OTHER_REASON && !reasonOther.trim()) {
             next.reason = 'Describe the reason.';
@@ -328,7 +311,6 @@ export function CreateSupplierReturnDialog({
         router.post(
             route('supplier-returns.store'),
             {
-                branch_id: Number(branchId),
                 supplier_id:
                     mode === 'standalone' && supplierId
                         ? Number(supplierId)
@@ -366,33 +348,7 @@ export function CreateSupplierReturnDialog({
                 </DialogHeader>
 
                 <div className="max-h-[calc(92vh-9.5rem)] space-y-5 overflow-y-auto px-5 py-4">
-                    <div className="grid gap-3 sm:grid-cols-2">
-                        <div>
-                            <Label className={labelClass}>Branch</Label>
-                            <Select
-                                value={branchId}
-                                onValueChange={setBranchId}
-                            >
-                                <SelectTrigger className="mt-1 h-[38px] w-full text-[13px]">
-                                    <SelectValue placeholder="Choose a branch" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {branches.map((option) => (
-                                        <SelectItem
-                                            key={option.id}
-                                            value={String(option.id)}
-                                        >
-                                            {option.name}
-                                            {option.code
-                                                ? ` · ${option.code}`
-                                                : ''}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                            <InputError message={errors.branch_id} />
-                        </div>
-
+                    <div className="grid gap-3">
                         <div>
                             <Label className={labelClass}>Source</Label>
                             <div className="mt-1 flex rounded-[10px] border border-border bg-muted/40 p-0.5">
@@ -575,8 +531,8 @@ export function CreateSupplierReturnDialog({
                                 <span>
                                     Not enough stock for one or more lines.
                                     Adjust the quantities before recording —
-                                    nothing can leave a branch it is not
-                                    holding.
+                                    nothing can leave the store if it is not
+                                    holding it.
                                 </span>
                             </div>
                         )}

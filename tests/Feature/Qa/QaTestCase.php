@@ -3,7 +3,6 @@
 namespace Tests\Feature\Qa;
 
 use App\Models\AdjustmentReason;
-use App\Models\Branch;
 use App\Models\Brand;
 use App\Models\Category;
 use App\Models\CompanySetting;
@@ -25,18 +24,14 @@ use Tests\TestCase;
  * Shared scaffolding for the QA behavioural suite.
  *
  * Every test starts from a freshly migrated PostgreSQL database seeded with the
- * real RolesAndPermissionsSeeder so that the reference data (roles, permissions,
- * branches and adjustment reasons) is exactly what a production install would get.
+ * real RolesAndPermissionsSeeder so that the reference data (roles, permissions
+ * and adjustment reasons) is exactly what a production install would get.
  */
 abstract class QaTestCase extends TestCase
 {
     use RefreshDatabase;
 
     protected User $admin;
-
-    protected Branch $warehouse;
-
-    protected Branch $branch;
 
     protected Supplier $supplier;
 
@@ -69,17 +64,8 @@ abstract class QaTestCase extends TestCase
         CompanySetting::setModule(CompanySetting::MODULE_SERVICES, true);
         CompanySetting::setModule(CompanySetting::MODULE_RECIPES, true);
 
-        // The seeder produces the super administrator and the warehouse branch.
-        $this->admin = User::where('email', 'quincykagai@gmail.com')->firstOrFail();
-        $this->warehouse = Branch::where('code', 'BR-0001')->firstOrFail();
-
-        // `branches.type` is constrained to warehouse|retail by the database.
-        $this->branch = Branch::create([
-            'name' => 'Nakuru Branch',
-            'code' => 'BR-0002',
-            'type' => 'retail',
-            'address' => 'Nakuru CBD',
-        ]);
+        // The seeder produces the super administrator.
+        $this->admin = User::where('email', 'quinckagai@gmail.com')->firstOrFail();
 
         // Customer id 1 is treated as the walk-in till customer by InvoiceController.
         // PostgreSQL sequences are not rolled back with the test transaction, so the
@@ -106,10 +92,8 @@ abstract class QaTestCase extends TestCase
         $this->productA = $this->makeProduct('QA Widget A', 100, 80, 60);
         $this->productB = $this->makeProduct('QA Widget B', 250, 200, 150);
 
-        $this->stockAt($this->productA, $this->warehouse, 100);
-        $this->stockAt($this->productB, $this->warehouse, 50);
-        $this->stockAt($this->productA, $this->branch, 10);
-        $this->stockAt($this->productB, $this->branch, 5);
+        $this->stockAt($this->productA, 100);
+        $this->stockAt($this->productB, 50);
     }
 
     protected function makeProduct(string $name, float $retail, float $wholesale, float $buying): Product
@@ -132,13 +116,12 @@ abstract class QaTestCase extends TestCase
     }
 
     /**
-     * Create (or overwrite) the stock row for a product/branch pair and return it.
+     * Create (or overwrite) the stock row for a product and return it.
      */
-    protected function stockAt(Product $product, Branch $branch, int $quantity): Stock
+    protected function stockAt(Product $product, int $quantity): Stock
     {
         $stock = Stock::withoutGlobalScopes()
             ->where('product_id', $product->id)
-            ->where('branch_id', $branch->id)
             ->first();
 
         if ($stock) {
@@ -149,7 +132,6 @@ abstract class QaTestCase extends TestCase
 
         return Stock::withoutGlobalScopes()->create([
             'product_id' => $product->id,
-            'branch_id' => $branch->id,
             'current_stock' => $quantity,
             'reorder_level' => 5,
             'reorder_quantity' => 20,
@@ -157,13 +139,12 @@ abstract class QaTestCase extends TestCase
     }
 
     /**
-     * Current stock quantity, bypassing the branch scope so assertions are exact.
+     * Current stock quantity for a product.
      */
-    protected function qty(Product $product, Branch $branch): int
+    protected function qty(Product $product): int
     {
         $stock = Stock::withoutGlobalScopes()
             ->where('product_id', $product->id)
-            ->where('branch_id', $branch->id)
             ->first();
 
         return $stock ? (int) $stock->current_stock : 0;

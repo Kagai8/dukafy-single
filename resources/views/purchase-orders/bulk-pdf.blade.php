@@ -77,7 +77,6 @@
                 <th width="15%">PO Number</th>
                 <th width="10%">Status</th>
                 <th width="20%">Supplier</th>
-                <th width="15%">Destination Branch</th>
                 <th width="13%">Requested By</th>
                 <th width="15%" class="text-right">Total Amount</th>
             </tr>
@@ -97,7 +96,6 @@
                         @else <span class="status-draft">{{ $status === 'draft' ? 'AWAITING CONFIRMATION' : strtoupper($status) }}</span> @endif
                     </td>
                     <td>{{ $po->supplier->name ?? 'N/A' }}</td>
-                    <td>{{ $po->branch->name ?? 'N/A' }}</td>
                     <td>{{ $po->requestedBy->name ?? 'System' }}</td>
                     <td class="amt-cell">{{ number_format($po->total_amount, 2) }}</td>
                 </tr>
@@ -105,7 +103,7 @@
         </tbody>
         <tfoot>
             <tr>
-                <td colspan="6" class="text-right font-bold" style="padding: 8px;">TOTAL VALUE</td>
+                <td colspan="5" class="text-right font-bold" style="padding: 8px;">TOTAL VALUE</td>
                 <td class="amt-cell total-value-cell">
                     {{ number_format($purchaseOrders->sum('total_amount'), 2) }}
                 </td>

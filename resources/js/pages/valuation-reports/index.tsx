@@ -59,7 +59,7 @@ export default function Index({
     return (
         <BiReportPage
             headTitle={`Inventory BI — ${activeMode.title}`}
-            description="Stock value, movement, adjustments and low-stock exposure across your branches."
+            description="Stock value, movement, adjustments and low-stock exposure across your store."
             breadcrumbs={breadcrumbs}
             baseRoute="valuation-reports.index"
             modes={INVENTORY_MODES}

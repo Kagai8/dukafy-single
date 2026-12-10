@@ -19,7 +19,7 @@ export interface FieldGroup {
         tabIndex?: number;
         autoFocus?: boolean;
         rows?: number;
-        optionsSource?: string; // 'suppliers', 'branches'
+        optionsSource?: string; // 'suppliers'
         colSpan?: number;
         disabled?: boolean | ((mode: 'create' | 'view' | 'edit') => boolean);
     }>;
@@ -62,24 +62,12 @@ export const PurchaseOrderFormConfig = {
                     disabled: (mode) => mode !== 'create' && mode !== 'edit',
                 },
                 {
-                    id: 'branch',
-                    key: 'branch_id',
-                    name: 'branch_id',
-                    label: 'Destination Branch *',
-                    type: 'single-select',
-                    optionsSource: 'branches',
-                    placeholder: 'Receiving Warehouse/Branch',
-                    tabIndex: 2,
-                    colSpan: 1,
-                    disabled: (mode) => mode !== 'create' && mode !== 'edit',
-                },
-                {
                     id: 'order-date',
                     key: 'order_date',
                     name: 'order_date',
                     label: 'Order Date *',
                     type: 'date',
-                    tabIndex: 3,
+                    tabIndex: 2,
                     colSpan: 1,
                 },
                 {
@@ -88,7 +76,7 @@ export const PurchaseOrderFormConfig = {
                     name: 'expected_delivery_date',
                     label: 'Expected Delivery',
                     type: 'date',
-                    tabIndex: 4,
+                    tabIndex: 3,
                     colSpan: 1,
                 },
                 {

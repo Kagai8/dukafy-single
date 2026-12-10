@@ -2,8 +2,8 @@
 
 namespace Tests\Feature\Qa;
 
-use App\Models\Branch;
 use App\Models\CompanySetting;
+use App\Models\CustomerReturn;
 use App\Models\PosSale;
 use App\Models\Product;
 use App\Models\Sale;
@@ -168,19 +168,18 @@ class CafeAndServiceModuleTest extends QaTestCase
         $this->assertSame(1, $service->components()->count());
         $this->assertEquals(220, (float) ProductCosting::unitCost($service));
 
-        $aBefore = $this->qty($this->productA, $this->warehouse);
+        $aBefore = $this->qty($this->productA);
 
         $sale = $this->sell([
             ['id' => $service->id, 'qty' => 1, 'price' => 800, 'priceType' => 'retail'],
         ], 800);
 
-        $this->assertSame($aBefore - 2, $this->qty($this->productA, $this->warehouse));
+        $this->assertSame($aBefore - 2, $this->qty($this->productA));
         $this->assertEquals(220, $this->lineCost($sale, $service->id));
 
         $item = $sale->items()->firstOrFail();
 
         $this->actingAs($this->admin)->post(route('returns.store'), [
-            'branch_id' => $sale->branch_id,
             'source_type' => 'pos',
             'source_id' => $sale->id,
             'settlement' => 'refund',
@@ -195,7 +194,7 @@ class CafeAndServiceModuleTest extends QaTestCase
             ],
         ])->assertSessionHas('success');
 
-        $this->assertSame($aBefore, $this->qty($this->productA, $this->warehouse), 'Returning the job puts the goods back.');
+        $this->assertSame($aBefore, $this->qty($this->productA), 'Returning the job puts the goods back.');
     }
 
     public function test_service_stock_list_only_accepts_goods(): void
@@ -249,17 +248,17 @@ class CafeAndServiceModuleTest extends QaTestCase
         $this->assertEquals(120, (float) ProductCosting::unitCost($sauce));
         $this->assertEquals(270, (float) ProductCosting::unitCost($burger));
 
-        $aBefore = $this->qty($this->productA, $this->warehouse);
-        $bBefore = $this->qty($this->productB, $this->warehouse);
-        $sauceBefore = $this->qty($sauce, $this->warehouse);
+        $aBefore = $this->qty($this->productA);
+        $bBefore = $this->qty($this->productB);
+        $sauceBefore = $this->qty($sauce);
 
         $sale = $this->sell([
             ['id' => $burger->id, 'qty' => 2, 'price' => 700, 'priceType' => 'retail'],
         ], 1400);
 
-        $this->assertSame($aBefore - 4, $this->qty($this->productA, $this->warehouse));
-        $this->assertSame($bBefore - 2, $this->qty($this->productB, $this->warehouse));
-        $this->assertSame($sauceBefore, $this->qty($sauce, $this->warehouse), 'A sub-dish is never stocked itself.');
+        $this->assertSame($aBefore - 4, $this->qty($this->productA));
+        $this->assertSame($bBefore - 2, $this->qty($this->productB));
+        $this->assertSame($sauceBefore, $this->qty($sauce), 'A sub-dish is never stocked itself.');
         $this->assertEquals(270, $this->lineCost($sale, $burger->id));
 
         $this->assertSame(
@@ -330,13 +329,13 @@ class CafeAndServiceModuleTest extends QaTestCase
         $this->assertNotNull($addon);
         $this->assertEquals(50, (float) $addon->addon_price);
 
-        $bBefore = $this->qty($this->productB, $this->warehouse);
+        $bBefore = $this->qty($this->productB);
 
         $this->sell([
             ['id' => $dish->id, 'qty' => 3, 'price' => 400, 'priceType' => 'retail'],
         ], 1200);
 
-        $this->assertSame($bBefore, $this->qty($this->productB, $this->warehouse), 'An unselected add-on must stay in stock.');
+        $this->assertSame($bBefore, $this->qty($this->productB), 'An unselected add-on must stay in stock.');
     }
 
     public function test_pos_addon_selection_charges_and_consumes_the_extra(): void
@@ -346,8 +345,8 @@ class CafeAndServiceModuleTest extends QaTestCase
             ['product_id' => $this->productB->id, 'quantity' => 2, 'is_addon' => 1, 'addon_price' => 50],
         ], 400);
 
-        $aBefore = $this->qty($this->productA, $this->warehouse);
-        $bBefore = $this->qty($this->productB, $this->warehouse);
+        $aBefore = $this->qty($this->productA);
+        $bBefore = $this->qty($this->productB);
 
         $sale = $this->sell([
             [
@@ -366,8 +365,8 @@ class CafeAndServiceModuleTest extends QaTestCase
         $this->assertSame($this->productB->id, (int) $sold->addons[0]['id']);
         $this->assertEquals(2, (float) $sold->addons[0]['quantity']);
 
-        $this->assertSame($aBefore - 2, $this->qty($this->productA, $this->warehouse));
-        $this->assertSame($bBefore - 4, $this->qty($this->productB, $this->warehouse), 'Each sold plate consumes 2 units of the extra.');
+        $this->assertSame($aBefore - 2, $this->qty($this->productA));
+        $this->assertSame($bBefore - 4, $this->qty($this->productB), 'Each sold plate consumes 2 units of the extra.');
 
         $this->assertEquals(360, $this->lineCost($sale, $dish->id), 'Profit basis includes the extra ingredient cost.');
 
@@ -385,7 +384,7 @@ class CafeAndServiceModuleTest extends QaTestCase
             ['product_id' => $this->productB->id, 'quantity' => 1, 'is_addon' => 1, 'addon_price' => 50],
         ], 400);
 
-        $bBefore = $this->qty($this->productB, $this->warehouse);
+        $bBefore = $this->qty($this->productB);
 
         $this->actingAs($this->admin)->post(route('pos.store'), [
             'customer_id' => $this->walkIn->id,
@@ -403,7 +402,7 @@ class CafeAndServiceModuleTest extends QaTestCase
         ])->assertSessionHasErrors('cart.0.addons');
 
         $this->assertSame(0, PosSale::withoutGlobalScopes()->count(), 'A rejected extra must not create a sale.');
-        $this->assertSame($bBefore, $this->qty($this->productB, $this->warehouse));
+        $this->assertSame($bBefore, $this->qty($this->productB));
     }
 
     public function test_pos_return_restores_the_selected_extra(): void
@@ -423,12 +422,11 @@ class CafeAndServiceModuleTest extends QaTestCase
             ],
         ], 900);
 
-        $aAfterSale = $this->qty($this->productA, $this->warehouse);
-        $bAfterSale = $this->qty($this->productB, $this->warehouse);
+        $aAfterSale = $this->qty($this->productA);
+        $bAfterSale = $this->qty($this->productB);
         $item = $sale->items()->firstOrFail();
 
         $this->actingAs($this->admin)->post(route('returns.store'), [
-            'branch_id' => $sale->branch_id,
             'source_type' => 'pos',
             'source_id' => $sale->id,
             'settlement' => 'refund',
@@ -443,8 +441,8 @@ class CafeAndServiceModuleTest extends QaTestCase
             ],
         ])->assertSessionHas('success');
 
-        $this->assertSame($aAfterSale + 1, $this->qty($this->productA, $this->warehouse));
-        $this->assertSame($bAfterSale + 2, $this->qty($this->productB, $this->warehouse), 'The returned plate puts its extra back.');
+        $this->assertSame($aAfterSale + 1, $this->qty($this->productA));
+        $this->assertSame($bAfterSale + 2, $this->qty($this->productB), 'The returned plate puts its extra back.');
     }
 
     public function test_cancelling_a_return_takes_the_extra_back_out(): void
@@ -464,12 +462,11 @@ class CafeAndServiceModuleTest extends QaTestCase
             ],
         ], 900);
 
-        $aAfterSale = $this->qty($this->productA, $this->warehouse);
-        $bAfterSale = $this->qty($this->productB, $this->warehouse);
+        $aAfterSale = $this->qty($this->productA);
+        $bAfterSale = $this->qty($this->productB);
         $item = $sale->items()->firstOrFail();
 
         $this->actingAs($this->admin)->post(route('returns.store'), [
-            'branch_id' => $sale->branch_id,
             'source_type' => 'pos',
             'source_id' => $sale->id,
             'settlement' => 'refund',
@@ -484,14 +481,14 @@ class CafeAndServiceModuleTest extends QaTestCase
             ],
         ])->assertSessionHas('success');
 
-        $return = \App\Models\CustomerReturn::withoutGlobalScopes()->latest('id')->firstOrFail();
+        $return = CustomerReturn::withoutGlobalScopes()->latest('id')->firstOrFail();
 
         $this->actingAs($this->admin)
             ->post(route('returns.cancel', $return->id))
             ->assertSessionHas('success');
 
-        $this->assertSame($aAfterSale, $this->qty($this->productA, $this->warehouse));
-        $this->assertSame($bAfterSale, $this->qty($this->productB, $this->warehouse), 'Cancelling the return takes the extra back out.');
+        $this->assertSame($aAfterSale, $this->qty($this->productA));
+        $this->assertSame($bAfterSale, $this->qty($this->productB), 'Cancelling the return takes the extra back out.');
     }
 
     public function test_pos_payload_lists_the_dish_extras_from_the_database(): void
@@ -525,7 +522,6 @@ class CafeAndServiceModuleTest extends QaTestCase
             'unit_id' => $this->unit->id,
             'buying_price' => 250,
             'reorder_level' => 10,
-            'opening_branch_id' => $this->warehouse->id,
             'opening_quantity' => 20,
             'opening_ack' => 1,
         ], $overrides));
@@ -551,7 +547,6 @@ class CafeAndServiceModuleTest extends QaTestCase
 
         $stock = Stock::withoutGlobalScopes()
             ->where('product_id', $ingredient->id)
-            ->where('branch_id', $this->warehouse->id)
             ->firstOrFail();
         $this->assertEquals(20, (float) $stock->current_stock);
         $this->assertEquals(20, (float) $stock->opening_stock);
@@ -563,8 +558,7 @@ class CafeAndServiceModuleTest extends QaTestCase
         $this->assertSame('in', $movement->type);
         $this->assertEquals(20, (float) $movement->quantity);
 
-        $this->assertSame(20, $this->qty($ingredient, $this->warehouse));
-        $this->assertSame(0, $this->qty($ingredient, $this->branch));
+        $this->assertSame(20, $this->qty($ingredient));
     }
 
     public function test_ingredient_stock_lists_only_flagged_goods_with_statuses_and_search(): void
@@ -578,7 +572,6 @@ class CafeAndServiceModuleTest extends QaTestCase
         $this->createIngredient([
             'name' => 'QA Paper Cups',
             'buying_price' => 50,
-            'opening_branch_id' => null,
             'opening_quantity' => 0,
             'reorder_level' => 0,
         ]);
@@ -588,7 +581,7 @@ class CafeAndServiceModuleTest extends QaTestCase
         ]);
 
         $this->actingAs($this->admin)
-            ->getJson(route('cafe.ingredients', ['branch_id' => $this->warehouse->id]))
+            ->getJson(route('cafe.ingredients'))
             ->assertOk()
             ->assertJsonPath('summary.items', 3)
             ->assertJsonPath('summary.value', fn ($value) => (float) $value === 2800.0)
@@ -608,37 +601,16 @@ class CafeAndServiceModuleTest extends QaTestCase
             });
 
         $this->actingAs($this->admin)
-            ->getJson(route('cafe.ingredients', ['branch_id' => $this->warehouse->id, 'search' => 'milk']))
+            ->getJson(route('cafe.ingredients', ['search' => 'milk']))
             ->assertOk()
             ->assertJsonCount(1, 'rows')
             ->assertJsonPath('rows.0.name', 'QA Fresh Milk');
-
-        // Default scope for a global user is all branches, so the warehouse
-        // opening stock still shows without an explicit branch filter.
-        $this->actingAs($this->admin)
-            ->getJson(route('cafe.ingredients'))
-            ->assertOk()
-            ->assertJsonCount(3, 'rows');
     }
 
-    public function test_ingredient_screen_requires_a_stock_branch_acknowledgement_and_valid_unit(): void
+    public function test_ingredient_screen_requires_an_acknowledgement_and_a_valid_unit(): void
     {
         $this->createIngredient(['opening_ack' => null])
             ->assertSessionHasErrors('opening_ack');
-
-        $this->createIngredient(['opening_branch_id' => null])
-            ->assertSessionHasErrors('opening_branch_id');
-
-        $office = Branch::create([
-            'name' => 'QA Office',
-            'code' => 'BR-9001',
-            'type' => 'office',
-            'address' => 'QA Office Address',
-            'holds_stock' => false,
-        ]);
-
-        $this->createIngredient(['opening_branch_id' => $office->id])
-            ->assertSessionHasErrors('opening_branch_id');
 
         $wholeUnit = Unit::create([
             'name' => 'QA Whole Pieces',
@@ -653,9 +625,9 @@ class CafeAndServiceModuleTest extends QaTestCase
         $this->assertSame(0, Product::where('name', 'QA Cooking Oil')->count());
     }
 
-    public function test_ingredient_screen_is_limited_to_the_users_branch_and_module_toggle(): void
+    public function test_ingredient_screen_requires_create_access_and_the_recipes_module(): void
     {
-        $clerk = User::factory()->create(['branch_id' => $this->warehouse->id]);
+        $clerk = User::factory()->create();
         $clerk->givePermissionTo(['access-products', 'create-product']);
 
         $payload = [
@@ -669,11 +641,7 @@ class CafeAndServiceModuleTest extends QaTestCase
         ];
 
         $this->actingAs($clerk)
-            ->post(route('cafe.ingredients.store'), $payload + ['opening_branch_id' => $this->branch->id])
-            ->assertSessionHasErrors('opening_branch_id');
-
-        $this->actingAs($clerk)
-            ->post(route('cafe.ingredients.store'), $payload + ['opening_branch_id' => $this->warehouse->id])
+            ->post(route('cafe.ingredients.store'), $payload)
             ->assertSessionHasNoErrors()
             ->assertRedirect(route('cafe.index', ['tab' => 'stock']));
 
@@ -684,7 +652,7 @@ class CafeAndServiceModuleTest extends QaTestCase
             ->assertNotFound();
 
         $this->actingAs($this->admin)
-            ->post(route('cafe.ingredients.store'), $payload + ['opening_branch_id' => $this->warehouse->id])
+            ->post(route('cafe.ingredients.store'), $payload + ['name' => 'QA Clerk Ingredient Two'])
             ->assertNotFound();
     }
 
@@ -703,7 +671,6 @@ class CafeAndServiceModuleTest extends QaTestCase
             ->getJson(route('cafe.variance', [
                 'from' => now()->subDay()->toDateString(),
                 'to' => now()->addDay()->toDateString(),
-                'branch_id' => $this->warehouse->id,
             ]))
             ->assertOk()
             ->assertJsonPath('summary.theoretical_usage', fn ($value) => (float) $value === 6.0)
@@ -726,7 +693,6 @@ class CafeAndServiceModuleTest extends QaTestCase
             ->getJson(route('cafe.prep', [
                 'product_id' => $dish->id,
                 'portions' => 3,
-                'branch_id' => $this->warehouse->id,
             ]))
             ->assertOk()
             ->assertJsonPath('dish.id', $dish->id)

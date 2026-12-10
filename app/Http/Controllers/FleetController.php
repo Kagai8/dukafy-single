@@ -2,9 +2,8 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Branch;
+use App\Models\Delivery;
 use App\Models\Driver;
-use App\Models\StockTransfer;
 use App\Models\Vehicle;
 use App\Models\VehicleAssignment;
 use App\Models\VehicleFuelEntry;
@@ -17,8 +16,8 @@ use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * Fleet board: vehicles (company-wide or branch), drivers without logins,
- * daily driver assignments and the per-vehicle fuel float.
+ * Fleet board: vehicles, drivers without logins, daily driver assignments and
+ * the per-vehicle fuel float.
  */
 class FleetController extends Controller
 {
@@ -37,7 +36,6 @@ class FleetController extends Controller
 
         $vehicles = Vehicle::query()
             ->visibleTo($user)
-            ->with('branch:id,name,code')
             ->orderBy('name')
             ->get();
 
@@ -68,24 +66,6 @@ class FleetController extends Controller
 
         $drivers = Driver::query()->orderBy('name')->get();
 
-        $since = $today->copy()->subDays(30)->toDateString();
-
-        $vehicleDispatches = StockTransfer::query()
-            ->whereIn('vehicle_id', $vehicleIds)
-            ->whereIn('status', ['sent', 'received'])
-            ->whereRaw('COALESCE(delivery_time, transfer_date) >= ?', [$since])
-            ->selectRaw('vehicle_id, COUNT(*) AS served')
-            ->groupBy('vehicle_id')
-            ->pluck('served', 'vehicle_id');
-
-        $driverDispatches = StockTransfer::query()
-            ->whereIn('driver_id', $drivers->pluck('id'))
-            ->whereIn('status', ['sent', 'received'])
-            ->whereRaw('COALESCE(delivery_time, transfer_date) >= ?', [$since])
-            ->selectRaw('driver_id, COUNT(*) AS served')
-            ->groupBy('driver_id')
-            ->pluck('served', 'driver_id');
-
         $fuelType = (string) $request->input('fuel_type', '');
         $fuelVehicle = (int) $request->input('fuel_vehicle', 0);
         $fuelFrom = $request->input('fuel_from');
@@ -103,6 +83,13 @@ class FleetController extends Controller
             ->limit(200)
             ->get();
 
+        $deliveredRecently = Delivery::query()
+            ->whereNotNull('delivered_at')
+            ->where('delivered_at', '>=', now()->subDays(30))
+            ->get(['vehicle_id', 'driver_id']);
+        $vehicleDispatches = $deliveredRecently->countBy('vehicle_id');
+        $driverDispatches = $deliveredRecently->countBy('driver_id');
+
         $vehicleRows = $vehicles->map(function (Vehicle $vehicle) use ($fuelSums, $todayAssignments, $vehicleDispatches) {
             $sums = $fuelSums->get($vehicle->id);
             $handedOut = round((float) ($sums->handed_out ?? 0), 2);
@@ -117,8 +104,6 @@ class FleetController extends Controller
                 'capacity_units' => $vehicle->capacity_units,
                 'is_active' => $vehicle->is_active,
                 'notes' => $vehicle->notes,
-                'branch_id' => $vehicle->branch_id,
-                'branch_name' => $vehicle->branch?->name,
                 'driver_today' => $todayAssignments->firstWhere('vehicle_id', $vehicle->id)?->driver?->name,
                 'fuel_out' => $handedOut,
                 'fuel_returned' => $returned,
@@ -179,11 +164,6 @@ class FleetController extends Controller
 
         $fuelCost = round((float) $vehicleRows->sum('fuel_cost'), 2);
 
-        $branchOptions = Branch::query()
-            ->when(! $user->isGlobal(), fn ($query) => $query->whereKey($user->branch_id ?? 0))
-            ->orderBy('name')
-            ->get(['id', 'name', 'code']);
-
         return Inertia::render('fleet/index', [
             'tab' => $this->resolveTab($request),
             'tabs' => self::TABS,
@@ -191,11 +171,6 @@ class FleetController extends Controller
             'drivers' => $driverRows,
             'assignments' => $assignmentRows,
             'fuelEntries' => $fuelRows,
-            'branches' => $branchOptions->map(fn (Branch $branch) => [
-                'id' => $branch->id,
-                'name' => $branch->name,
-                'code' => $branch->code,
-            ])->values(),
             'vehicleOptions' => $vehicles
                 ->where('is_active', true)
                 ->map(fn (Vehicle $vehicle) => [
@@ -241,10 +216,8 @@ class FleetController extends Controller
     public function storeVehicle(Request $request)
     {
         $data = $this->validatedVehicle($request);
-        $this->assertVehicleBranchAllowed($request, $data['branch_id'] ?? null);
 
         Vehicle::create([
-            'branch_id' => $data['branch_id'] ?? null,
             'name' => trim($data['name']),
             'plate_number' => strtoupper(trim($data['plate_number'])),
             'type' => $data['type'],
@@ -258,13 +231,9 @@ class FleetController extends Controller
 
     public function updateVehicle(Request $request, Vehicle $vehicle)
     {
-        $this->assertVehicleManageable($request, $vehicle);
-
         $data = $this->validatedVehicle($request, $vehicle);
-        $this->assertVehicleBranchAllowed($request, $data['branch_id'] ?? null);
 
         $vehicle->update([
-            'branch_id' => $data['branch_id'] ?? null,
             'name' => trim($data['name']),
             'plate_number' => strtoupper(trim($data['plate_number'])),
             'type' => $data['type'],
@@ -278,8 +247,6 @@ class FleetController extends Controller
 
     public function destroyVehicle(Request $request, Vehicle $vehicle)
     {
-        $this->assertVehicleManageable($request, $vehicle);
-
         if ($vehicle->assignments()->exists() || $vehicle->fuelEntries()->exists()) {
             return back()->with('error', 'This vehicle has assignment or fuel history. Mark it inactive instead of deleting it.');
         }
@@ -495,11 +462,7 @@ class FleetController extends Controller
                 abort_unless($user->can('manage-fleet'), 403);
 
                 foreach (Vehicle::query()->visibleTo($user)->whereIn('id', $ids)->get() as $vehicle) {
-                    $manageable = $user->isGlobal()
-                        || ($user->branch_id && (int) $vehicle->branch_id === (int) $user->branch_id);
-
-                    if (! $manageable
-                        || $vehicle->assignments()->exists()
+                    if ($vehicle->assignments()->exists()
                         || $vehicle->fuelEntries()->exists()) {
                         $skipped++;
 
@@ -573,7 +536,7 @@ class FleetController extends Controller
         $message = $removed.' record'.($removed === 1 ? '' : 's').' removed.';
 
         if ($skipped > 0) {
-            $message .= ' '.$skipped.' skipped because they have history or belong to another branch.';
+            $message .= ' '.$skipped.' skipped because they have history.';
         }
 
         return back()->with('success', $message);
@@ -598,11 +561,6 @@ class FleetController extends Controller
     protected function validatedVehicle(Request $request, ?Vehicle $vehicle = null): array
     {
         return $request->validate([
-            'branch_id' => [
-                'nullable',
-                'integer',
-                Rule::exists('branches', 'id')->whereNull('deleted_at'),
-            ],
             'name' => ['required', 'string', 'max:120'],
             'plate_number' => [
                 'required',
@@ -643,31 +601,5 @@ class FleetController extends Controller
         }
 
         return $vehicle;
-    }
-
-    protected function assertVehicleManageable(Request $request, Vehicle $vehicle): void
-    {
-        $user = $request->user();
-
-        abort_unless(
-            $user->isGlobal() || ($user->branch_id && (int) $vehicle->branch_id === (int) $user->branch_id),
-            403,
-            'Only the company fleet managers can change this vehicle.',
-        );
-    }
-
-    protected function assertVehicleBranchAllowed(Request $request, ?int $branchId): void
-    {
-        $user = $request->user();
-
-        if ($user->isGlobal()) {
-            return;
-        }
-
-        if (! $user->branch_id || (int) $branchId !== (int) $user->branch_id) {
-            throw ValidationException::withMessages([
-                'branch_id' => 'You can only add vehicles to your own branch.',
-            ]);
-        }
     }
 }

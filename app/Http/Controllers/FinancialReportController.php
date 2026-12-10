@@ -4,7 +4,6 @@ namespace App\Http\Controllers;
 
 use App\Exports\FinancialReportExport;
 use App\Http\Requests\ReportFilterRequest;
-use App\Models\Branch;
 use App\Models\Brand;
 use App\Models\Category;
 use App\Models\CompanySetting;
@@ -19,6 +18,7 @@ use App\Models\SaleItem;
 use App\Models\User;
 use Barryvdh\DomPDF\Facade\Pdf;
 // For change calculation
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -74,7 +74,7 @@ class FinancialReportController extends Controller
     /**
      * Build the base query and sort column for a report tab.
      *
-     * @return array{0: \Illuminate\Database\Eloquent\Builder, 1: string}
+     * @return array{0: Builder, 1: string}
      */
     private function buildReportQuery(string $tab, array $filters = []): array
     {
@@ -212,7 +212,6 @@ class FinancialReportController extends Controller
                 $query = SaleItem::query()
                     ->join('sales', 'sale_items.sale_id', '=', 'sales.id')
                     ->join('products', 'sale_items.product_id', '=', 'products.id')
-                    ->join('branches', 'sales.branch_id', '=', 'branches.id')
                     ->leftJoinSub($invoiceReturns, 'ret_inv', 'ret_inv.invoice_item_id', '=', 'sale_items.source_item_id')
                     ->leftJoinSub($posReturns, 'ret_pos', 'ret_pos.pos_sale_item_id', '=', 'sale_items.source_item_id')
                     ->whereNotIn('sales.status', ['returned', 'cancelled'])
@@ -223,7 +222,6 @@ class FinancialReportController extends Controller
                         'sale_items.created_at',
                         'products.name as product_name',
                         DB::raw('COALESCE(sale_items.unit_cost, products.buying_price) as unit_cost'),
-                        'branches.name as branch_name',
                         'sales.reference_no',
                         'sale_items.price_category',
                         'sale_items.unit_price',
@@ -240,7 +238,7 @@ class FinancialReportController extends Controller
     }
 
     /**
-     * Active refunds/credit notes for the report's date, branch and lookups.
+     * Active refunds/credit notes for the report's date and lookups.
      */
     private function activeReturnsScope(array $filters): \Illuminate\Database\Query\Builder
     {
@@ -248,14 +246,6 @@ class FinancialReportController extends Controller
             ->join('customer_returns', 'customer_returns.id', '=', 'customer_return_items.customer_return_id')
             ->where('customer_returns.status', 'active');
 
-        $user = Auth::user();
-        $scopedBranch = $user && ! $user->isGlobal() ? $user->branch_id : null;
-        $branchFilter = $scopedBranch
-            ?? ((! empty($filters['branch_id']) && $filters['branch_id'] !== 'all') ? $filters['branch_id'] : null);
-
-        if ($branchFilter) {
-            $returns->where('customer_returns.branch_id', $branchFilter);
-        }
         if (! empty($filters['start_date'])) {
             $returns->whereDate('customer_returns.return_date', '>=', $filters['start_date']);
         }
@@ -293,7 +283,6 @@ class FinancialReportController extends Controller
                 'sales.reference_no' => 'sales.reference_no',
                 'product_name' => 'products.name',
                 'price_category' => 'sale_items.price_category',
-                'branch_name' => 'branches.name',
                 'quantity' => 'quantity',
                 'unit_price' => 'sale_items.unit_price',
                 'total_price' => 'total_price',
@@ -359,29 +348,6 @@ class FinancialReportController extends Controller
     private function applyFinancialFilters($query, array $data, string $tab)
     {
         $table = $query->getModel()->getTable();
-
-        // Branch users are pinned to their own branch even when the filter says "all".
-        $user = Auth::user();
-        $scopedBranch = $user && ! $user->isGlobal() ? $user->branch_id : null;
-
-        if ($scopedBranch) {
-            if (in_array($tab, ['profit_loss', 'performance'], true)) {
-                $query->where('sales.branch_id', $scopedBranch);
-            } elseif (Schema::hasColumn($table, 'branch_id')) {
-                $query->where($table.'.branch_id', $scopedBranch);
-            }
-        }
-
-        // 🟢 Branch Filter (Sales vs Invoices vs Payments)
-        // Every report joins a different base table, so only filter on a column that
-        // the current tab actually selects; otherwise the query fails at the DB.
-        if (! empty($data['branch_id']) && $data['branch_id'] !== 'all') {
-            if (in_array($tab, ['profit_loss', 'performance'], true)) {
-                $query->where('sales.branch_id', $data['branch_id']);
-            } elseif (Schema::hasColumn($table, 'branch_id')) {
-                $query->where($table.'.branch_id', $data['branch_id']);
-            }
-        }
 
         // 🟢 Free-text search, scoped to the columns each tab exposes
         if (! empty($data['search'])) {
@@ -449,7 +415,6 @@ class FinancialReportController extends Controller
         if (in_array($tab, ['profit_loss', 'performance'])) {
             $q = SaleItem::query()->join('products', 'sale_items.product_id', '=', 'products.id')
                 ->whereNotIn('sales.status', ['returned', 'cancelled']);
-            // Branch join for filtering
             $q->join('sales', 'sale_items.sale_id', '=', 'sales.id');
             $this->applyFinancialFilters($q, $filters, $tab);
 
@@ -484,7 +449,6 @@ class FinancialReportController extends Controller
     private function getFinancialLookups()
     {
         return [
-            'branches' => Branch::all(['id', 'name']),
             'customers' => Customer::all(['id', 'name']),
             'users' => User::all(['id', 'name']),
             'brands' => Brand::all(['id', 'name']),

@@ -3,13 +3,18 @@
 namespace App\Http\Controllers;
 
 use App\Models\Customer;
+use App\Models\CustomerDebt;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
+use Maatwebsite\Excel\Concerns\FromCollection;
+use Maatwebsite\Excel\Concerns\WithColumnFormatting;
+use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Facades\Excel;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Style\NumberFormat;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
 class CustomerController extends Controller
@@ -94,7 +99,7 @@ class CustomerController extends Controller
                 'total' => $totalCount,
                 'with_phone' => Customer::whereNotNull('number')->where('number', '!=', '')->count(),
                 'credit_accounts' => Customer::where('credit_limit', '>', 0)->count(),
-                'outstanding' => (float) \App\Models\CustomerDebt::where('status', 'active')->sum('balance'),
+                'outstanding' => (float) CustomerDebt::where('status', 'active')->sum('balance'),
             ],
         ]);
     }
@@ -201,7 +206,7 @@ class CustomerController extends Controller
     public function exportSingleExcel(Customer $customer)
     {
         return Excel::download(
-            new class($customer) implements \Maatwebsite\Excel\Concerns\FromCollection, \Maatwebsite\Excel\Concerns\WithColumnFormatting, \Maatwebsite\Excel\Concerns\WithHeadings
+            new class($customer) implements FromCollection, WithColumnFormatting, WithHeadings
             {
                 protected $customer;
 
@@ -231,7 +236,7 @@ class CustomerController extends Controller
                 public function columnFormats(): array
                 {
                     return [
-                        'C' => \PhpOffice\PhpSpreadsheet\Style\NumberFormat::FORMAT_TEXT,
+                        'C' => NumberFormat::FORMAT_TEXT,
                     ];
                 }
             },
@@ -309,7 +314,7 @@ class CustomerController extends Controller
         }
 
         return Excel::download(
-            new class($customers) implements \Maatwebsite\Excel\Concerns\FromCollection, \Maatwebsite\Excel\Concerns\WithColumnFormatting, \Maatwebsite\Excel\Concerns\WithHeadings
+            new class($customers) implements FromCollection, WithColumnFormatting, WithHeadings
             {
                 protected $customers;
 
@@ -339,7 +344,7 @@ class CustomerController extends Controller
                 public function columnFormats(): array
                 {
                     return [
-                        'C' => \PhpOffice\PhpSpreadsheet\Style\NumberFormat::FORMAT_TEXT,
+                        'C' => NumberFormat::FORMAT_TEXT,
                     ];
                 }
             },

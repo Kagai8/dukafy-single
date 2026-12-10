@@ -242,7 +242,7 @@ export function SavedViews({
                                 Save current view
                             </DialogTitle>
                             <DialogDescription className="text-[12px] leading-relaxed">
-                                Branch the current search and filters for
+                                Save the current search and filters for
                                 one-click access later.
                             </DialogDescription>
                         </DialogHeader>

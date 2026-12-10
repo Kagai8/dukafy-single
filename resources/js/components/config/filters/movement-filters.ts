@@ -2,13 +2,6 @@ import { FilterDefinition } from '@/types/reports';
 
 export const MovementFilters: FilterDefinition[] = [
     {
-        id: 'branch_id',
-        label: 'Location (Source/Dest)',
-        type: 'select',
-        lookupKey: 'branches',
-        placeholder: 'Filter by Branch',
-    },
-    {
         id: 'product_id',
         label: 'Product',
         type: 'select',

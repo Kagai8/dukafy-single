@@ -68,7 +68,6 @@ class DeleteProtectionTest extends QaTestCase
         ]);
 
         $this->actingAs($this->admin)->post(route('supplier-returns.store'), [
-            'branch_id' => $this->warehouse->id,
             'supplier_id' => $supplier->id,
             'items' => [
                 [
@@ -94,7 +93,6 @@ class DeleteProtectionTest extends QaTestCase
         ]);
 
         CustomerReturn::create([
-            'branch_id' => $this->branch->id,
             'customer_id' => $customer->id,
             'return_number' => 'CR-QA-0001',
             'return_date' => now()->toDateString(),

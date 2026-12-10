@@ -3,10 +3,12 @@
 namespace App\Models;
 
 use App\Models\Concerns\LogsActivity;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -34,14 +36,14 @@ use Illuminate\Support\Facades\DB;
  * @property float|null $weight
  * @property bool $is_active
  * @property bool $is_purchasable
- * @property \Illuminate\Support\Carbon|null $created_at
- * @property \Illuminate\Support\Carbon|null $updated_at
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
  * @property float|null $special_price
- * @property-read \App\Models\Brand|null $brand
- * @property-read \App\Models\Category|null $category
- * @property-read \App\Models\Supplier|null $supplier
- * @property-read \App\Models\Unit|null $unit
- * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\Stock> $stocks
+ * @property-read Brand|null $brand
+ * @property-read Category|null $category
+ * @property-read Supplier|null $supplier
+ * @property-read Unit|null $unit
+ * @property-read Collection<int, Stock> $stocks
  *
  * @method static \Illuminate\Database\Eloquent\Builder<static> newModelQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static> newQuery()
@@ -182,7 +184,7 @@ class Product extends Model
     // --- Relationships ---
 
     /**
-     * @return BelongsTo<\App\Models\Category, $this>
+     * @return BelongsTo<Category, $this>
      */
     public function category(): BelongsTo
     {
@@ -190,7 +192,7 @@ class Product extends Model
     }
 
     /**
-     * @return BelongsTo<\App\Models\Brand, $this>
+     * @return BelongsTo<Brand, $this>
      */
     public function brand(): BelongsTo
     {
@@ -198,7 +200,7 @@ class Product extends Model
     }
 
     /**
-     * @return BelongsTo<\App\Models\Unit, $this>
+     * @return BelongsTo<Unit, $this>
      */
     public function unit(): BelongsTo
     {
@@ -206,7 +208,7 @@ class Product extends Model
     }
 
     /**
-     * @return BelongsTo<\App\Models\Supplier, $this>
+     * @return BelongsTo<Supplier, $this>
      */
     public function supplier(): BelongsTo
     {
@@ -217,7 +219,7 @@ class Product extends Model
      * Every supplier that can quote or deliver this product. The first entry
      * is the primary supplier mirrored on products.supplier_id.
      *
-     * @return BelongsToMany<\App\Models\Supplier, $this>
+     * @return BelongsToMany<Supplier, $this>
      */
     public function suppliers(): BelongsToMany
     {
@@ -226,7 +228,7 @@ class Product extends Model
     }
 
     /**
-     * @return HasMany<\App\Models\Stock, $this>
+     * @return HasMany<Stock, $this>
      */
     public function stocks(): HasMany
     {
@@ -236,7 +238,7 @@ class Product extends Model
     /**
      * Recipe lines for a BOM parent (dish, kit, mixed combo).
      *
-     * @return HasMany<\App\Models\ProductComponent, $this>
+     * @return HasMany<ProductComponent, $this>
      */
     public function components(): HasMany
     {
@@ -246,7 +248,7 @@ class Product extends Model
     /**
      * Recipes this product appears in as an ingredient.
      *
-     * @return HasMany<\App\Models\ProductComponent, $this>
+     * @return HasMany<ProductComponent, $this>
      */
     public function usedInComponents(): HasMany
     {
@@ -254,7 +256,7 @@ class Product extends Model
     }
 
     /**
-     * @return HasMany<\App\Models\StockSerial, $this>
+     * @return HasMany<StockSerial, $this>
      */
     public function serials(): HasMany
     {
@@ -262,7 +264,7 @@ class Product extends Model
     }
 
     /**
-     * @return BelongsToMany<\App\Models\Discount, $this>
+     * @return BelongsToMany<Discount, $this>
      */
     public function discounts(): BelongsToMany
     {
@@ -281,7 +283,6 @@ class Product extends Model
         $checks = [
             'stock record' => DB::table('stocks')->where('product_id', $this->id)->count(),
             'purchase order line' => DB::table('purchase_order_items')->where('product_id', $this->id)->count(),
-            'transfer line' => DB::table('stock_transfer_items')->where('product_id', $this->id)->count(),
             'stock adjustment' => DB::table('stock_adjustments')->where('product_id', $this->id)->count(),
             'adjustment request' => DB::table('stock_adjustment_requests')->where('product_id', $this->id)->count(),
             'sale line' => DB::table('sale_items')->where('product_id', $this->id)->count(),

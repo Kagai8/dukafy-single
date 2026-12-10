@@ -28,7 +28,7 @@ interface LoginProps {
 }
 
 const featureRows = [
-    'Multi-branch inventory',
+    'Stock, sales and payments in one view',
     'Invoices, payments and statements',
     'M-Pesa and cash reconciliation',
 ];
@@ -75,8 +75,8 @@ export default function Login({ status, canResetPassword }: LoginProps) {
                             </span>
                         </h1>
                         <p className="mt-5 max-w-[440px] text-[18px] leading-relaxed text-emerald-50/80 xl:text-[19px]">
-                            Inventory, sales and money across every branch — in
-                            one place.
+                            Inventory, sales and money across your shop — in one
+                            place.
                         </p>
 
                         <ul className="mt-8 space-y-4">

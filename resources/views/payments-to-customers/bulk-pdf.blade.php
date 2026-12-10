@@ -42,7 +42,6 @@
             <tr>
                 <th width="12%">Date</th>
                 <th width="10%">Type</th>
-                <th width="15%">Branch</th>
                 <th width="20%">Paid To</th>
                 <th width="10%">Method</th>
                 <th width="12%">Authorized By</th>
@@ -54,7 +53,6 @@
             <tr>
                 <td>{{ $p->payment_date->format('d M Y') }}</td>
                 <td>{{ ucfirst($p->type) }}</td>
-                <td>{{ $p->branch->name ?? '-' }}</td>
                 <td>{{ $p->customer->name ?? 'Walk-in' }}</td>
                 <td>{{ ucfirst($p->method) }}</td>
                 <td>{{ $p->user->name ?? 'System' }}</td>
@@ -64,7 +62,7 @@
         </tbody>
         <tfoot>
             <tr class="total-row">
-                <td colspan="6" align="right" style="padding-right: 10px;">TOTAL OUTGOING:</td>
+                <td colspan="5" align="right" style="padding-right: 10px;">TOTAL OUTGOING:</td>
                 <td class="text-right amount total-cell">{{ number_format($grandTotal, 2) }}</td>
             </tr>
         </tfoot>

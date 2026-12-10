@@ -10,7 +10,6 @@ class DrawerOpen extends Model
     public const RESULTS = ['issued', 'opened', 'failed'];
 
     protected $fillable = [
-        'branch_id',
         'user_id',
         'pos_sale_id',
         'receipt_number',
@@ -25,11 +24,6 @@ class DrawerOpen extends Model
         'issued_at' => 'datetime',
         'completed_at' => 'datetime',
     ];
-
-    public function branch(): BelongsTo
-    {
-        return $this->belongsTo(Branch::class);
-    }
 
     public function user(): BelongsTo
     {

@@ -6,7 +6,6 @@
 <x-pdf-layout
     doc-title="Stock Adjustment Record"
     :doc-ref="'System ID: #' . ($adjustment->id ?? '—')"
-    :branch="optional($adjustment->branch)"
     footer-note="CONFIDENTIAL AUDIT DOCUMENT">
     <div class="section-title">Adjustment Summary</div>
     <table class="info-table">
@@ -43,10 +42,6 @@
         <tr>
             <th>SKU</th>
             <td class="code-highlight">{{ optional($adjustment->product)->sku ?? '—' }}</td>
-        </tr>
-        <tr>
-            <th>Branch</th>
-            <td>{{ optional($adjustment->branch)->name ?? '—' }}</td>
         </tr>
     </table>
 

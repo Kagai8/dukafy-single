@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\AdjustmentReason;
+use App\Models\Product;
 use App\Models\Stock;
 use App\Models\StockAdjustmentRequest;
 use App\Support\Quantity;
@@ -14,8 +15,9 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
-use Illuminate\Validation\Rule;
 use Inertia\Inertia;
+use Maatwebsite\Excel\Concerns\FromCollection;
+use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Facades\Excel;
 
 class StockAdjustmentRequestController extends Controller
@@ -35,7 +37,6 @@ class StockAdjustmentRequestController extends Controller
 
         $query = StockAdjustmentRequest::with([
             'product:id,name,sku',
-            'branch:id,name',
             'requester:id,name',
             'approver:id,name',
             'reason:id,name',
@@ -95,10 +96,6 @@ class StockAdjustmentRequestController extends Controller
                     'name' => $request->product->name,
                     'sku' => $request->product->sku,
                 ],
-                'branch' => [
-                    'id' => $request->branch->id,
-                    'name' => $request->branch->name,
-                ],
                 'requester' => [
                     'name' => $request->requester->name,
                 ],
@@ -114,18 +111,10 @@ class StockAdjustmentRequestController extends Controller
                 'is_requester' => $request->requested_by_id === $user->id,
             ];
         });
-        $stockQuery = Stock::query();
-
-        if (! $user->is_global_user) {
-            $stockQuery->where('branch_id', $user->branch_id);
-        }
-
-        $productStocks = $stockQuery->select('product_id', 'branch_id', 'current_stock')
+        $productStocks = Stock::query()
+            ->select('product_id', 'current_stock')
             ->get()
-            ->groupBy('product_id')
-            ->map(function ($items) {
-                return $items->pluck('current_stock', 'branch_id');
-            });
+            ->mapWithKeys(fn (Stock $stock) => [(string) $stock->product_id => (float) $stock->current_stock]);
 
         return Inertia::render('stocks/stock-adjustment-request', [
             'requests' => $requests,
@@ -133,10 +122,7 @@ class StockAdjustmentRequestController extends Controller
             'totalCount' => $totalCount,
             'filteredCount' => $filteredCount,
             'lookupData' => [
-                'branches' => $user->is_global_user
-                    ? \App\Models\Branch::holdsStock()->get(['id', 'name'])
-                    : \App\Models\Branch::holdsStock()->where('id', $user->branch_id)->get(['id', 'name']),
-                'products' => \App\Models\Product::select('id', 'name', 'sku')->get(),
+                'products' => Product::select('id', 'name', 'sku')->get(),
                 'adjustmentReasons' => AdjustmentReason::where('is_active', true)->get(['id', 'name']),
                 'productStocksArray' => $productStocks->toArray(),
             ],
@@ -150,12 +136,6 @@ class StockAdjustmentRequestController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'branch_id' => [
-                'required',
-                Rule::exists('branches', 'id')->where(
-                    fn ($q) => $q->where('holds_stock', true)->whereNull('deleted_at')
-                ),
-            ],
             'product_id' => 'required|exists:products,id',
             'adjustment_reason_id' => 'required|exists:adjustment_reasons,id',
             'quantity' => 'required|numeric',
@@ -163,7 +143,7 @@ class StockAdjustmentRequestController extends Controller
         ]);
 
         $user = Auth::user();
-        $product = \App\Models\Product::with('unit')->findOrFail($validated['product_id']);
+        $product = Product::with('unit')->findOrFail($validated['product_id']);
         Quantity::guardProduct($product, $validated['quantity'], 'quantity', $product->name);
 
         $quantityInput = Quantity::normalize($validated['quantity']);
@@ -173,8 +153,7 @@ class StockAdjustmentRequestController extends Controller
             ]);
         }
         if ($quantityInput < 0) {
-            $currentStock = Stock::where('branch_id', $validated['branch_id'])
-                ->where('product_id', $validated['product_id'])
+            $currentStock = Stock::where('product_id', $validated['product_id'])
                 ->value('current_stock') ?? 0;
 
             $deduction = abs($quantityInput);
@@ -190,7 +169,6 @@ class StockAdjustmentRequestController extends Controller
 
         try {
             $created = StockAdjustmentRequest::create([
-                'branch_id' => $validated['branch_id'],
                 'product_id' => $validated['product_id'],
                 'requested_by_id' => $user->id,
                 'status' => 'draft', // ✅ Now saved as draft
@@ -230,9 +208,7 @@ class StockAdjustmentRequestController extends Controller
 
         try {
             $request->update(['status' => 'pending_approval']);
-            // 🟢 NOTIFY BRANCH MANAGERS
-            $this->notifyBranch(
-                $request->branch_id,
+            $this->notifyAllStaff(
                 'Adjustment Request Pending',
                 "Request #{$request->id} submitted by ".Auth::user()->name.'. Please review.',
                 route('stock-adjustment-requests.index')
@@ -265,12 +241,6 @@ class StockAdjustmentRequestController extends Controller
         }
 
         $validated = $http->validate([
-            'branch_id' => [
-                'required',
-                Rule::exists('branches', 'id')->where(
-                    fn ($q) => $q->where('holds_stock', true)->whereNull('deleted_at')
-                ),
-            ],
             'product_id' => 'required|exists:products,id',
             'adjustment_reason_id' => 'required|exists:adjustment_reasons,id',
             'quantity' => 'required|numeric',
@@ -278,7 +248,7 @@ class StockAdjustmentRequestController extends Controller
         ]);
 
         $quantityInput = Quantity::normalize($validated['quantity']);
-        $product = \App\Models\Product::with('unit')->findOrFail($validated['product_id']);
+        $product = Product::with('unit')->findOrFail($validated['product_id']);
         Quantity::guardProduct($product, $quantityInput, 'quantity', $product->name);
         if (Quantity::isZero($quantityInput)) {
             return redirect()->back()->withErrors([
@@ -286,8 +256,7 @@ class StockAdjustmentRequestController extends Controller
             ]);
         }
         if ($quantityInput < 0) {
-            $currentStock = Stock::where('branch_id', $validated['branch_id'])
-                ->where('product_id', $validated['product_id'])
+            $currentStock = Stock::where('product_id', $validated['product_id'])
                 ->value('current_stock') ?? 0;
 
             if (abs($quantityInput) > $currentStock) {
@@ -301,7 +270,6 @@ class StockAdjustmentRequestController extends Controller
 
         try {
             $adjustmentRequest->update([
-                'branch_id' => $validated['branch_id'],
                 'product_id' => $validated['product_id'],
                 'type' => $type,
                 'quantity' => $quantityAdjusted,
@@ -311,7 +279,7 @@ class StockAdjustmentRequestController extends Controller
 
             return back()->with(
                 'success',
-                "Draft request #{$adjustmentRequest->id} updated for {$product->name} at {$adjustmentRequest->branch?->name}."
+                "Draft request #{$adjustmentRequest->id} updated for {$product->name}."
             );
 
         } catch (\Exception $e) {
@@ -379,10 +347,7 @@ class StockAdjustmentRequestController extends Controller
 
             DB::commit();
 
-            // 🟢 NOTIFY REQUESTER (Confirmation)
-            // Note: We use the requester's user ID if possible, or just notify the whole branch
-            $this->notifyBranch(
-                $request->branch_id,
+            $this->notifyAllStaff(
                 'Request Approved',
                 "Adjustment Request #{$request->id} was APPROVED. Stock updated.",
                 route('stock-adjustment-requests.index')
@@ -390,7 +355,7 @@ class StockAdjustmentRequestController extends Controller
 
             return back()->with(
                 'success',
-                "Request #{$request->id} approved — {$request->quantity} units of {$request->product?->name} updated at {$request->branch?->name}."
+                "Request #{$request->id} approved — {$request->quantity} units of {$request->product?->name} updated."
             );
 
         } catch (\Exception $e) {
@@ -428,9 +393,7 @@ class StockAdjustmentRequestController extends Controller
                 'approved_at' => Carbon::now(),
             ]);
 
-            // 🟢 NOTIFY REQUESTER (Rejection)
-            $this->notifyBranch(
-                $request->branch_id,
+            $this->notifyAllStaff(
                 'Request Rejected',
                 "Adjustment Request #{$request->id} was REJECTED by ".Auth::user()->name,
                 route('stock-adjustment-requests.index')
@@ -455,7 +418,6 @@ class StockAdjustmentRequestController extends Controller
     {
         StockLedger::post(
             (int) $adjustmentRequest->product_id,
-            (int) $adjustmentRequest->branch_id,
             $adjustmentRequest->type === 'in' ? Quantity::normalize($adjustmentRequest->quantity) : -1 * Quantity::normalize($adjustmentRequest->quantity),
             StockLedger::ADJUSTMENT_REQUEST,
             $adjustmentRequest,
@@ -469,7 +431,7 @@ class StockAdjustmentRequestController extends Controller
     {
         $adjustmentRequest = StockAdjustmentRequest::findOrFail($id);
         // Eager load relationships
-        $adjustmentRequest->load(['product', 'branch', 'requester', 'approver', 'reason']);
+        $adjustmentRequest->load(['product', 'requester', 'approver', 'reason']);
 
         $pdf = Pdf::loadView('stock-adjustment-requests.single-pdf', compact('adjustmentRequest'))
             ->setPaper('a4', 'portrait');
@@ -480,10 +442,10 @@ class StockAdjustmentRequestController extends Controller
     public function exportSingleExcel($id)
     {
         $adjustmentRequest = StockAdjustmentRequest::findOrFail($id);
-        $adjustmentRequest->load(['product', 'branch', 'requester', 'approver', 'reason']);
+        $adjustmentRequest->load(['product', 'requester', 'approver', 'reason']);
 
         return Excel::download(
-            new class($adjustmentRequest) implements \Maatwebsite\Excel\Concerns\FromCollection, \Maatwebsite\Excel\Concerns\WithHeadings
+            new class($adjustmentRequest) implements FromCollection, WithHeadings
             {
                 protected $req;
 
@@ -496,7 +458,6 @@ class StockAdjustmentRequestController extends Controller
                 {
                     return collect([[
                         'ID' => $this->req->id,
-                        'Branch' => $this->req->branch->name ?? 'N/A',
                         'Product' => $this->req->product->name ?? 'N/A',
                         'Type' => Str::upper($this->req->type),
                         'Quantity' => $this->req->quantity,
@@ -512,7 +473,7 @@ class StockAdjustmentRequestController extends Controller
 
                 public function headings(): array
                 {
-                    return ['ID', 'Branch', 'Product', 'Type', 'Quantity', 'Reason', 'Status', 'Requested By', 'Date Requested', 'Approver', 'Date Approved', 'Notes'];
+                    return ['ID', 'Product', 'Type', 'Quantity', 'Reason', 'Status', 'Requested By', 'Date Requested', 'Approver', 'Date Approved', 'Notes'];
                 }
             },
             "adjustment_request_{$adjustmentRequest->id}.xlsx"
@@ -526,7 +487,7 @@ class StockAdjustmentRequestController extends Controller
     {
         $ids = array_values(array_filter(explode(',', (string) $request->input('ids', '')), fn ($id) => $id !== ''));
         $requests = StockAdjustmentRequest::whereIn('id', $ids)
-            ->with(['product', 'branch', 'requester', 'approver', 'reason'])
+            ->with(['product', 'requester', 'approver', 'reason'])
             ->latest()
             ->get();
 
@@ -547,7 +508,7 @@ class StockAdjustmentRequestController extends Controller
     {
         $ids = array_values(array_filter(explode(',', (string) $request->input('ids', '')), fn ($id) => $id !== ''));
         $requests = StockAdjustmentRequest::whereIn('id', $ids)
-            ->with(['product', 'branch', 'requester', 'approver', 'reason'])
+            ->with(['product', 'requester', 'approver', 'reason'])
             ->latest()
             ->get();
 
@@ -556,7 +517,7 @@ class StockAdjustmentRequestController extends Controller
         }
 
         return Excel::download(
-            new class($requests) implements \Maatwebsite\Excel\Concerns\FromCollection, \Maatwebsite\Excel\Concerns\WithHeadings
+            new class($requests) implements FromCollection, WithHeadings
             {
                 protected $requests;
 
@@ -569,7 +530,6 @@ class StockAdjustmentRequestController extends Controller
                 {
                     return $this->requests->map(fn ($req) => [
                         'ID' => $req->id,
-                        'Branch' => $req->branch->name ?? 'N/A',
                         'Product' => $req->product->name ?? 'N/A',
                         'Type' => Str::upper($req->type),
                         'Quantity' => $req->quantity,
@@ -583,7 +543,7 @@ class StockAdjustmentRequestController extends Controller
 
                 public function headings(): array
                 {
-                    return ['ID', 'Branch', 'Product', 'Type', 'Quantity', 'Reason', 'Status', 'Requested By', 'Date Requested', 'Approver'];
+                    return ['ID', 'Product', 'Type', 'Quantity', 'Reason', 'Status', 'Requested By', 'Date Requested', 'Approver'];
                 }
             },
             'stock_adjustment_export.xlsx'

@@ -38,14 +38,14 @@ class PosLifecycleTest extends QaTestCase
 
     public function test_completed_sale_deducts_stock_and_creates_ledger(): void
     {
-        $before = $this->qty($this->productA, $this->warehouse);
+        $before = $this->qty($this->productA);
 
         $sale = $this->sell(2, 100);
 
         $this->assertSame('completed', $sale->status);
         $this->assertEquals(200, (float) $sale->total_amount);
         $this->assertStringStartsWith('RCP-', $sale->receipt_number);
-        $this->assertSame($before - 2, $this->qty($this->productA, $this->warehouse));
+        $this->assertSame($before - 2, $this->qty($this->productA));
 
         $ledger = Sale::withoutGlobalScopes()
             ->where('source_type', PosSale::class)
@@ -90,26 +90,26 @@ class PosLifecycleTest extends QaTestCase
 
     public function test_parked_sale_holds_stock_but_writes_no_ledger(): void
     {
-        $before = $this->qty($this->productA, $this->warehouse);
+        $before = $this->qty($this->productA);
 
         $sale = $this->sell(2, 100, 'parked');
 
         $this->assertSame('parked', $sale->status);
-        $this->assertSame($before - 2, $this->qty($this->productA, $this->warehouse), 'Parked sales reserve stock.');
+        $this->assertSame($before - 2, $this->qty($this->productA), 'Parked sales reserve stock.');
 
         $this->assertSame(0, Sale::withoutGlobalScopes()->count(), 'Parked sales must not hit the ledger.');
     }
 
     public function test_resuming_a_parked_sale_returns_the_stock(): void
     {
-        $before = $this->qty($this->productA, $this->warehouse);
+        $before = $this->qty($this->productA);
         $sale = $this->sell(2, 100, 'parked');
 
         $this->actingAs($this->admin)
             ->delete(route('pos.destroy', $sale))
             ->assertRedirect();
 
-        $this->assertSame($before, $this->qty($this->productA, $this->warehouse), 'Resume must return the held stock.');
+        $this->assertSame($before, $this->qty($this->productA), 'Resume must return the held stock.');
     }
 
     public function test_change_is_recorded_when_customer_tenders_more_than_total(): void

@@ -9,13 +9,6 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from '@/components/ui/select';
 import axios from 'axios';
 import { Loader2, ScanLine, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
@@ -31,19 +24,12 @@ interface SerialUnit {
     warranty_expires_at: string | null;
 }
 
-interface BranchOption {
-    id: number;
-    name: string;
-}
-
 interface SerialPayload {
-    branch_id: number | null;
     stock_on_hand: number;
     registered_in_stock: number;
     available_to_register: number;
     status_counts: Record<string, number>;
     units: SerialUnit[];
-    branches: BranchOption[];
 }
 
 interface Props {
@@ -72,7 +58,6 @@ const parseSerials = (value: string) =>
 
 export function SerialUnitsDialog({ open, onOpenChange, product }: Props) {
     const [data, setData] = useState<SerialPayload | null>(null);
-    const [branchId, setBranchId] = useState('');
     const [loading, setLoading] = useState(false);
     const [scan, setScan] = useState('');
     const [pending, setPending] = useState<string[]>([]);
@@ -80,7 +65,7 @@ export function SerialUnitsDialog({ open, onOpenChange, product }: Props) {
     const [error, setError] = useState<string | null>(null);
     const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
-    const load = async (branch?: string) => {
+    const load = async () => {
         if (!product) return;
 
         setLoading(true);
@@ -89,13 +74,9 @@ export function SerialUnitsDialog({ open, onOpenChange, product }: Props) {
         try {
             const response = await axios.get(
                 route('products.serials.index', product.id),
-                { params: { branch_id: branch || undefined } },
             );
             const payload = response.data as SerialPayload;
             setData(payload);
-            setBranchId(
-                String(payload.branch_id ?? payload.branches[0]?.id ?? ''),
-            );
         } catch {
             setError('Could not load the serial register for this product.');
         } finally {
@@ -130,7 +111,7 @@ export function SerialUnitsDialog({ open, onOpenChange, product }: Props) {
             }
             if (next.length >= available) {
                 setError(
-                    `Only ${available} on-hand unit(s) can still be registered at this branch.`,
+                    `Only ${available} on-hand unit(s) can still be registered.`,
                 );
                 break;
             }
@@ -150,12 +131,11 @@ export function SerialUnitsDialog({ open, onOpenChange, product }: Props) {
 
         try {
             await axios.post(route('products.serials.store', product.id), {
-                branch_id: Number(branchId),
                 serials: pending,
             });
             setPending([]);
             setScan('');
-            await load(branchId);
+            await load();
         } catch (err: unknown) {
             if (axios.isAxiosError(err)) {
                 const errors = err.response?.data?.errors as
@@ -248,64 +228,35 @@ export function SerialUnitsDialog({ open, onOpenChange, product }: Props) {
                                 ))}
                             </div>
 
-                            <div className="grid gap-3 sm:grid-cols-[200px_minmax(0,1fr)]">
-                                <div>
-                                    <Label className="text-[10px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
-                                        Branch
-                                    </Label>
-                                    <Select
-                                        value={branchId}
-                                        onValueChange={(value) => {
-                                            setBranchId(value);
-                                            setPending([]);
-                                            void load(value);
-                                        }}
-                                    >
-                                        <SelectTrigger className="mt-1 h-[38px] w-full text-[12px]">
-                                            <SelectValue placeholder="Choose a branch" />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            {data.branches.map((branch) => (
-                                                <SelectItem
-                                                    key={branch.id}
-                                                    value={String(branch.id)}
-                                                >
-                                                    {branch.name}
-                                                </SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                    </Select>
-                                </div>
-                                <div>
-                                    <Label className="text-[10px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
-                                        Scan units
-                                    </Label>
-                                    <div className="mt-1 flex gap-2">
-                                        <Input
-                                            value={scan}
-                                            onChange={(event) =>
-                                                setScan(event.target.value)
+                            <div>
+                                <Label className="text-[10px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
+                                    Scan units
+                                </Label>
+                                <div className="mt-1 flex gap-2">
+                                    <Input
+                                        value={scan}
+                                        onChange={(event) =>
+                                            setScan(event.target.value)
+                                        }
+                                        onKeyDown={(event) => {
+                                            if (event.key === 'Enter') {
+                                                event.preventDefault();
+                                                add(scan);
                                             }
-                                            onKeyDown={(event) => {
-                                                if (event.key === 'Enter') {
-                                                    event.preventDefault();
-                                                    add(scan);
-                                                }
-                                            }}
-                                            placeholder="Scan or type an IMEI, then Enter"
-                                            className="h-[38px] font-mono text-[12px]"
-                                        />
-                                        <Button
-                                            type="button"
-                                            variant="outline"
-                                            className="h-[38px] px-3"
-                                            onClick={() => add(scan)}
-                                        >
-                                            Add
-                                        </Button>
-                                    </div>
-                                    <InputError message={fieldErrors.serials} />
+                                        }}
+                                        placeholder="Scan or type an IMEI, then Enter"
+                                        className="h-[38px] font-mono text-[12px]"
+                                    />
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        className="h-[38px] px-3"
+                                        onClick={() => add(scan)}
+                                    >
+                                        Add
+                                    </Button>
                                 </div>
+                                <InputError message={fieldErrors.serials} />
                             </div>
 
                             {pending.length > 0 && (
@@ -371,8 +322,7 @@ export function SerialUnitsDialog({ open, onOpenChange, product }: Props) {
                                 <div className="max-h-[260px] overflow-y-auto">
                                     {data.units.length === 0 && (
                                         <p className="px-3 py-8 text-center text-[12px] text-muted-foreground">
-                                            No serials registered at this branch
-                                            yet.
+                                            No serials registered yet.
                                         </p>
                                     )}
                                     {data.units.map((unit) => (

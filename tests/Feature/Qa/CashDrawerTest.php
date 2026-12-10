@@ -2,8 +2,8 @@
 
 namespace Tests\Feature\Qa;
 
-use App\Models\BranchDrawerSetting;
 use App\Models\DrawerOpen;
+use App\Models\DrawerSetting;
 use App\Models\Payment;
 use App\Models\PosSale;
 use App\Models\PosSession;
@@ -12,15 +12,15 @@ use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /**
- * QA: the cash drawer opens only for a real, completed sale at the cashier's
- * branch, the ticket is signed and short-lived, and every attempt is audited.
+ * QA: the cash drawer opens only for a real, completed sale at the till, the
+ * ticket is signed and short-lived, and every attempt is audited.
  */
 class CashDrawerTest extends QaTestCase
 {
-    private function settings(array $overrides = []): BranchDrawerSetting
+    private function settings(array $overrides = []): DrawerSetting
     {
-        $setting = BranchDrawerSetting::query()->firstOrCreate(
-            ['branch_id' => $this->admin->branch_id],
+        $setting = DrawerSetting::query()->firstOrCreate(
+            [],
             [
                 'enabled' => true,
                 'trigger' => 'all',
@@ -38,17 +38,14 @@ class CashDrawerTest extends QaTestCase
         return $setting->refresh();
     }
 
-    private function saleWithPayment(string $method = 'cash', ?int $branchId = null): PosSale
+    private function saleWithPayment(string $method = 'cash'): PosSale
     {
-        $branchId ??= $this->admin->branch_id;
-
         $session = PosSession::firstOrCreate(
-            ['user_id' => $this->admin->id, 'branch_id' => $branchId, 'status' => 'open'],
+            ['user_id' => $this->admin->id, 'status' => 'open'],
             ['opening_cash' => 0, 'start_time' => now()],
         );
 
         $sale = PosSale::create([
-            'branch_id' => $branchId,
             'user_id' => $this->admin->id,
             'customer_id' => $this->walkIn->id,
             'pos_session_id' => $session->id,
@@ -61,7 +58,6 @@ class CashDrawerTest extends QaTestCase
         ]);
 
         Payment::create([
-            'branch_id' => $branchId,
             'user_id' => $this->admin->id,
             'payable_type' => PosSale::class,
             'payable_id' => $sale->id,
@@ -92,7 +88,7 @@ class CashDrawerTest extends QaTestCase
 
         $claims = DrawerTicket::verify($setting->secret, $payload['ticket']);
 
-        $this->assertSame($this->admin->branch_id, $claims['bid']);
+        $this->assertSame(0, $claims['bid']);
         $this->assertSame($sale->id, $claims['sid']);
         $this->assertSame($sale->receipt_number, $claims['rcp']);
         $this->assertSame('simulator', $claims['tr']);
@@ -127,18 +123,6 @@ class CashDrawerTest extends QaTestCase
             ->postJson(route('pos.drawer.ticket'), ['sale_id' => $sale->id])
             ->assertStatus(422)
             ->assertJsonPath('enabled', true);
-
-        $this->assertSame(0, DrawerOpen::count());
-    }
-
-    public function test_sale_from_another_branch_is_not_visible(): void
-    {
-        $this->settings();
-        $otherSale = $this->saleWithPayment('cash', $this->branch->id);
-
-        $this->actingAs($this->admin)
-            ->postJson(route('pos.drawer.ticket'), ['sale_id' => $otherSale->id])
-            ->assertNotFound();
 
         $this->assertSame(0, DrawerOpen::count());
     }
@@ -185,15 +169,15 @@ class CashDrawerTest extends QaTestCase
         $this->assertSame('ok', $this->settings()->last_test_status);
     }
 
-    public function test_result_endpoint_ignores_repeats_and_other_branches(): void
+    public function test_result_endpoint_ignores_repeats(): void
     {
         $this->settings();
         $audit = DrawerOpen::create([
-            'branch_id' => $this->branch->id,
             'user_id' => $this->admin->id,
             'trigger' => 'all',
-            'result' => 'issued',
+            'result' => 'opened',
             'issued_at' => now(),
+            'completed_at' => now(),
         ]);
 
         $this->actingAs($this->admin)
@@ -204,7 +188,7 @@ class CashDrawerTest extends QaTestCase
             ->assertOk()
             ->assertJson(['updated' => false]);
 
-        $this->assertSame('issued', $audit->fresh()->result);
+        $this->assertSame('opened', $audit->fresh()->result);
     }
 
     public function test_settings_validate_the_transport_device_pair(): void
@@ -281,7 +265,7 @@ class CashDrawerTest extends QaTestCase
         $setting = $this->settings();
         $expired = DrawerTicket::issue(
             $setting->secret,
-            $this->admin->branch_id,
+            0,
             $this->admin->id,
             null,
             null,

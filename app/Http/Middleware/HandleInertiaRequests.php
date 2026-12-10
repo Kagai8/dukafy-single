@@ -2,10 +2,8 @@
 
 namespace App\Http\Middleware;
 
-use App\Models\Branch;
-use App\Models\BranchPaymentSetting;
 use App\Models\CompanySetting;
-use App\Support\WarehouseScope;
+use App\Models\PaymentSetting;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
@@ -21,28 +19,15 @@ class HandleInertiaRequests extends Middleware
 
     protected function warehousingEntitled(Request $request): bool
     {
-        $user = $request->user();
-
-        if (! $user) {
+        if (! $request->user()) {
             return false;
         }
 
-        if (! CompanySetting::moduleOn(CompanySetting::MODULE_WAREHOUSING)) {
-            return false;
-        }
-
-        $query = Branch::query()
-            ->where('warehouse_pack', '!=', Branch::WAREHOUSE_PACK_NONE);
-
-        if (! $user->isGlobal()) {
-            $query->whereKey($user->branch_id ?? 0);
-        }
-
-        return $query->exists();
+        return CompanySetting::moduleOn(CompanySetting::MODULE_WAREHOUSING);
     }
 
     /**
-     * Which methods this branch has switched on, plus the card capture mode.
+     * Which methods the store has switched on, plus the card capture mode.
      * Every payment sheet reads this, so a toggle in Payment Settings takes
      * effect everywhere without a redeploy.
      *
@@ -50,9 +35,7 @@ class HandleInertiaRequests extends Middleware
      */
     protected function paymentMethods(Request $request): array
     {
-        $user = $request->user();
-
-        if (! $user || ! $user->branch_id) {
+        if (! $request->user()) {
             return [
                 'methods' => ['cash', 'card', 'mpesa', 'bank_transfer', 'credit_limit'],
                 'card_mode' => 'simulated',
@@ -62,9 +45,7 @@ class HandleInertiaRequests extends Middleware
             ];
         }
 
-        $settings = BranchPaymentSetting::where('branch_id', $user->branch_id)
-            ->get()
-            ->keyBy('method');
+        $settings = PaymentSetting::query()->get()->keyBy('method');
 
         $cash = $settings->get('cash');
         $card = $settings->get('card');
@@ -151,11 +132,6 @@ class HandleInertiaRequests extends Middleware
                 }) : [],
             'inventoryConfig' => $request->user() ? [
                 'userContext' => [
-                    'branch_id' => $request->user()->branch_id,
-                    'branch_name' => $request->user()->loadMissing('branch')->branch?->name,
-                    'branch_address' => $request->user()->loadMissing('branch')->branch?->address,
-
-                    // 🟢 THE FIX: Check the ROLE for the access flag
                     'is_global_user' => $request->user()->isGlobal(),
                     'roles' => $request->user()->roles->pluck('name'),
                 ],
@@ -169,7 +145,7 @@ class HandleInertiaRequests extends Middleware
             'warehousing' => [
                 'enabled' => fn () => CompanySetting::moduleOn(CompanySetting::MODULE_WAREHOUSING),
                 'entitled' => fn () => $this->warehousingEntitled($request),
-                'pack_only' => fn () => WarehouseScope::packOnlyFor($request->user()),
+                'pack_only' => false,
             ],
             'weighedSales' => [
                 'enabled' => fn () => CompanySetting::moduleOn(CompanySetting::MODULE_WEIGHED_SALES),

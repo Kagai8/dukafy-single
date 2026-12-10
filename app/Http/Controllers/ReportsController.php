@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Exports\ReportsWorkbook;
-use App\Models\Branch;
 use App\Models\Budget;
 use App\Models\ExpenseCategory;
 use App\Models\InvoiceItem;
@@ -44,23 +43,19 @@ class ReportsController extends Controller
             'section' => ['nullable', 'string', Rule::in(array_keys(self::SECTIONS))],
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d'],
-            'branch' => ['nullable', 'string'],
         ]);
 
         $section = $validated['section'] ?? 'monthly_close';
         [$start, $end] = $this->resolvePeriod($validated['from'] ?? null, $validated['to'] ?? null);
-        $branchId = $this->resolveBranch($request, $validated['branch'] ?? 'all');
 
         return Inertia::render('reports/index', [
             'sections' => collect(self::SECTIONS)->map(fn ($label, $id) => ['id' => $id, 'label' => $label])->values(),
             'section' => $section,
-            'payload' => $this->payload($section, $start, $end, $branchId),
+            'payload' => $this->payload($section, $start, $end),
             'filters' => [
                 'from' => $start->toDateString(),
                 'to' => $end->toDateString(),
-                'branch' => $branchId ?? 'all',
             ],
-            'branches' => $this->visibleBranches($request),
             'lookups' => [
                 'expense_categories' => ExpenseCategory::where('is_active', true)->orderBy('name')->get(['id', 'name']),
                 'suppliers' => Supplier::orderBy('name')->get(['id', 'name']),
@@ -79,14 +74,12 @@ class ReportsController extends Controller
             'section' => ['nullable', 'string', Rule::in(array_keys(self::SECTIONS))],
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d'],
-            'branch' => ['nullable', 'string'],
             'format' => ['required', 'string', Rule::in(['pdf', 'excel'])],
         ]);
 
         $section = $validated['section'] ?? 'monthly_close';
         [$start, $end] = $this->resolvePeriod($validated['from'] ?? null, $validated['to'] ?? null);
-        $branchId = $this->resolveBranch($request, $validated['branch'] ?? 'all');
-        $payload = $this->payload($section, $start, $end, $branchId);
+        $payload = $this->payload($section, $start, $end);
 
         $slug = str_replace('_', '-', $section);
         $filename = "reports-{$slug}-{$start->format('Ymd')}-{$end->format('Ymd')}";
@@ -95,11 +88,8 @@ class ReportsController extends Controller
             return Excel::download(new ReportsWorkbook($payload), $filename.'.xlsx');
         }
 
-        $branch = $branchId ? Branch::find($branchId) : null;
-
         $pdf = Pdf::loadView('reports.module', [
             'payload' => $payload,
-            'branch' => $branch,
             'period' => $payload['period_label'],
         ])->setPaper('a4', 'landscape');
 
@@ -109,7 +99,6 @@ class ReportsController extends Controller
     public function storeBudget(Request $request)
     {
         $validated = $request->validate([
-            'branch_id' => ['required', 'exists:branches,id'],
             'period' => ['required', 'date_format:Y-m'],
             'revenue_target' => ['required', 'numeric', 'min:0'],
             'notes' => ['nullable', 'string', 'max:500'],
@@ -120,7 +109,7 @@ class ReportsController extends Controller
         ]);
 
         $budget = Budget::updateOrCreate(
-            ['branch_id' => $validated['branch_id'], 'period' => $validated['period']],
+            ['period' => $validated['period']],
             ['revenue_target' => $validated['revenue_target'], 'notes' => $validated['notes'] ?? null]
         );
 
@@ -153,7 +142,6 @@ class ReportsController extends Controller
     public function storeSupplierBill(Request $request)
     {
         $validated = $request->validate([
-            'branch_id' => ['required', 'exists:branches,id'],
             'supplier_id' => ['required', 'exists:suppliers,id'],
             'reference' => ['required', 'string', 'max:60'],
             'bill_date' => ['required', 'date'],
@@ -163,7 +151,6 @@ class ReportsController extends Controller
         ]);
 
         SupplierBill::create([
-            'branch_id' => $validated['branch_id'],
             'supplier_id' => $validated['supplier_id'],
             'user_id' => $request->user()?->id,
             'reference' => $validated['reference'],
@@ -195,7 +182,6 @@ class ReportsController extends Controller
 
         SupplierBillPayment::create([
             'supplier_bill_id' => $bill->id,
-            'branch_id' => $bill->branch_id,
             'user_id' => $request->user()?->id,
             'amount' => $amount,
             'paid_on' => $validated['paid_on'],
@@ -212,7 +198,7 @@ class ReportsController extends Controller
     // Payload assembly
     // -----------------------------------------------------------------
 
-    private function payload(string $section, Carbon $start, Carbon $end, ?int $branchId): array
+    private function payload(string $section, Carbon $start, Carbon $end): array
     {
         $builders = [
             'monthly_close' => 'monthlyClose',
@@ -225,7 +211,7 @@ class ReportsController extends Controller
             'governance' => 'governanceSection',
         ];
 
-        $data = $this->{$builders[$section]}($start, $end, $branchId);
+        $data = $this->{$builders[$section]}($start, $end);
 
         return array_merge([
             'section' => $section,
@@ -233,25 +219,24 @@ class ReportsController extends Controller
             'from' => $start->toDateString(),
             'to' => $end->toDateString(),
             'period_label' => $this->periodLabel($start, $end),
-            'branch_id' => $branchId,
             'cards' => [],
             'tables' => [],
             'notes' => [],
         ], $data);
     }
 
-    private function monthlyClose(Carbon $start, Carbon $end, ?int $branchId): array
+    private function monthlyClose(Carbon $start, Carbon $end): array
     {
-        $pnl = $this->profitAndLoss($start, $end, $branchId);
-        $expenses = $this->expenseSummary($start, $end, $branchId);
-        $ar = $this->agedReceivables($branchId);
-        $ap = $this->agedPayables($branchId);
-        $valuation = $this->valuationSummary($end, $branchId);
-        $budget = $this->budgetComparison($start, $end, $branchId, $pnl, $expenses);
-        $tax = $this->taxSummary($start, $end, $branchId);
+        $pnl = $this->profitAndLoss($start, $end);
+        $expenses = $this->expenseSummary($start, $end);
+        $ar = $this->agedReceivables();
+        $ap = $this->agedPayables();
+        $valuation = $this->valuationSummary($end);
+        $budget = $this->budgetComparison($start, $end, $pnl, $expenses);
+        $tax = $this->taxSummary($start, $end);
 
-        $movement = $this->stockMovement($start, $end, $branchId);
-        $variances = $this->countVariances($start, $end, $branchId);
+        $movement = $this->stockMovement($start, $end);
+        $variances = $this->countVariances($start, $end);
 
         $margin = $pnl['revenue'] > 0 ? round($pnl['gross'] / $pnl['revenue'] * 100, 1) : 0;
 
@@ -276,7 +261,7 @@ class ReportsController extends Controller
                     ['key' => 'opex', 'label' => 'Opex', 'format' => 'money'],
                     ['key' => 'warranty', 'label' => 'Warranty', 'format' => 'money'],
                     ['key' => 'net', 'label' => 'Net', 'format' => 'money'],
-                ], $this->pnlTrend($end->format('Y-m'), $branchId)),
+                ], $this->pnlTrend($end->format('Y-m'))),
                 $this->table('expenses', 'Operating expenses by category', [
                     ['key' => 'category', 'label' => 'Category'],
                     ['key' => 'entries', 'label' => 'Entries', 'format' => 'number'],
@@ -305,8 +290,7 @@ class ReportsController extends Controller
                     ['key' => 'taxable', 'label' => 'Taxable sales', 'format' => 'money'],
                     ['key' => 'tax', 'label' => 'Tax', 'format' => 'money'],
                 ], $tax['rows']),
-                $this->table('valuation', 'Stock valuation by branch', [
-                    ['key' => 'branch', 'label' => 'Branch'],
+                $this->table('valuation', 'Stock valuation', [
                     ['key' => 'quantity', 'label' => 'Units', 'format' => 'number'],
                     ['key' => 'value', 'label' => 'At cost', 'format' => 'money'],
                     ['key' => 'snapshot', 'label' => 'Month-end snapshot', 'format' => 'money'],
@@ -334,17 +318,17 @@ class ReportsController extends Controller
         ];
     }
 
-    private function financeSection(Carbon $start, Carbon $end, ?int $branchId): array
+    private function financeSection(Carbon $start, Carbon $end): array
     {
-        $cash = $this->cashMovement($start, $end, $branchId);
-        $expenses = $this->expenseSummary($start, $end, $branchId);
-        $ar = $this->agedReceivables($branchId);
-        $ap = $this->agedPayables($branchId);
-        $daily = $this->dailyClose($start, $end, $branchId);
-        $discounts = $this->discountUsage($start, $end, $branchId);
-        $drawer = $this->drawerSummary($start, $end, $branchId);
-        $warrantyCost = $this->warrantyCost($start, $end, $branchId);
-        $warrantyClaims = $this->warrantyReplacements($start, $end, $branchId);
+        $cash = $this->cashMovement($start, $end);
+        $expenses = $this->expenseSummary($start, $end);
+        $ar = $this->agedReceivables();
+        $ap = $this->agedPayables();
+        $daily = $this->dailyClose($start, $end);
+        $discounts = $this->discountUsage($start, $end);
+        $drawer = $this->drawerSummary($start, $end);
+        $warrantyCost = $this->warrantyCost($start, $end);
+        $warrantyClaims = $this->warrantyReplacements($start, $end);
 
         return [
             'cards' => [
@@ -398,7 +382,6 @@ class ReportsController extends Controller
                     ['key' => 'claim', 'label' => 'Claim'],
                     ['key' => 'date', 'label' => 'Date', 'format' => 'date'],
                     ['key' => 'product', 'label' => 'Product'],
-                    ['key' => 'branch', 'label' => 'Branch'],
                     ['key' => 'replaced_serial', 'label' => 'Unit out'],
                     ['key' => 'issued_serial', 'label' => 'Unit in'],
                     ['key' => 'cost', 'label' => 'Cost', 'format' => 'money'],
@@ -411,18 +394,17 @@ class ReportsController extends Controller
         ];
     }
 
-    private function salesSection(Carbon $start, Carbon $end, ?int $branchId): array
+    private function salesSection(Carbon $start, Carbon $end): array
     {
-        $byCashier = $this->salesBy('users.name', 'sales.user_id', $start, $end, $branchId, 'users');
-        $byHour = $this->salesByHour($start, $end, $branchId);
-        $byCategory = $this->salesByDimension('categories.name', 'products.category_id', 'categories', $start, $end, $branchId);
-        $byBrand = $this->salesByDimension('brands.name', 'products.brand_id', 'brands', $start, $end, $branchId);
-        $topCustomers = $this->topCustomers($start, $end, $branchId);
-        $quotations = $this->quotationConversion($start, $end, $branchId);
-        $branches = $this->branchComparison($start, $end);
-        $returns = $this->returnsByReason($start, $end, $branchId);
-        $pnl = $this->profitAndLoss($start, $end, $branchId);
-        $orders = $this->salesQuery($start, $end, $branchId)->count();
+        $byCashier = $this->salesBy('users.name', 'sales.user_id', $start, $end, 'users');
+        $byHour = $this->salesByHour($start, $end);
+        $byCategory = $this->salesByDimension('categories.name', 'products.category_id', 'categories', $start, $end);
+        $byBrand = $this->salesByDimension('brands.name', 'products.brand_id', 'brands', $start, $end);
+        $topCustomers = $this->topCustomers($start, $end);
+        $quotations = $this->quotationConversion($start, $end);
+        $returns = $this->returnsByReason($start, $end);
+        $pnl = $this->profitAndLoss($start, $end);
+        $orders = $this->salesQuery($start, $end)->count();
 
         return [
             'cards' => [
@@ -468,13 +450,6 @@ class ReportsController extends Controller
                     ['key' => 'count', 'label' => 'Quotations', 'format' => 'number'],
                     ['key' => 'value', 'label' => 'Value', 'format' => 'money'],
                 ], $quotations),
-                $this->table('branches', 'Branch comparison', [
-                    ['key' => 'branch', 'label' => 'Branch'],
-                    ['key' => 'revenue', 'label' => 'Revenue', 'format' => 'money'],
-                    ['key' => 'cogs', 'label' => 'COGS', 'format' => 'money'],
-                    ['key' => 'gross', 'label' => 'Gross', 'format' => 'money'],
-                    ['key' => 'margin', 'label' => 'Margin %', 'format' => 'percent'],
-                ], $branches),
                 $this->table('returns', 'Returns by reason', [
                     ['key' => 'reason', 'label' => 'Reason'],
                     ['key' => 'count', 'label' => 'Returns', 'format' => 'number'],
@@ -484,14 +459,14 @@ class ReportsController extends Controller
         ];
     }
 
-    private function purchasingSection(Carbon $start, Carbon $end, ?int $branchId): array
+    private function purchasingSection(Carbon $start, Carbon $end): array
     {
-        $spend = $this->supplierSpend($start, $end, $branchId);
-        $ap = $this->agedPayables($branchId);
-        $bills = $this->openBills($branchId);
-        $prices = $this->priceHistory($branchId);
-        $lead = $this->purchaseLeadTime($start, $end, $branchId);
-        $returns = $this->supplierReturns($start, $end, $branchId);
+        $spend = $this->supplierSpend($start, $end);
+        $ap = $this->agedPayables();
+        $bills = $this->openBills();
+        $prices = $this->priceHistory();
+        $lead = $this->purchaseLeadTime($start, $end);
+        $returns = $this->supplierReturns($start, $end);
 
         $overdue = collect($ap['rows'])->whereIn('bucket', ['31-60 days', '61-90 days', 'Over 90 days'])->sum('amount');
 
@@ -550,16 +525,16 @@ class ReportsController extends Controller
         ];
     }
 
-    private function inventorySection(Carbon $start, Carbon $end, ?int $branchId): array
+    private function inventorySection(Carbon $start, Carbon $end): array
     {
-        $valuation = $this->valuationSummary($end, $branchId);
-        $low = $this->lowStock($branchId);
-        $aging = $this->stockAging($branchId);
-        $dead = $this->deadStock($branchId);
-        $turnover = $this->stockTurnover($start, $end, $branchId, $valuation['current_value']);
-        $movement = $this->stockMovement($start, $end, $branchId);
-        $variances = $this->countVariances($start, $end, $branchId);
-        $delivery = $this->deliveryCosts($start, $end, $branchId);
+        $valuation = $this->valuationSummary($end);
+        $low = $this->lowStock();
+        $aging = $this->stockAging();
+        $dead = $this->deadStock();
+        $turnover = $this->stockTurnover($start, $end, $valuation['current_value']);
+        $movement = $this->stockMovement($start, $end);
+        $variances = $this->countVariances($start, $end);
+        $delivery = $this->deliveryCosts($start, $end);
 
         return [
             'cards' => [
@@ -570,7 +545,6 @@ class ReportsController extends Controller
             ],
             'tables' => [
                 $this->table('low_stock', 'Low stock and reorder', [
-                    ['key' => 'branch', 'label' => 'Branch'],
                     ['key' => 'product', 'label' => 'Product'],
                     ['key' => 'sku', 'label' => 'SKU'],
                     ['key' => 'stock', 'label' => 'On hand', 'format' => 'number'],
@@ -584,7 +558,6 @@ class ReportsController extends Controller
                 ], $aging),
                 $this->table('dead_stock', 'Dead stock', [
                     ['key' => 'product', 'label' => 'Product'],
-                    ['key' => 'branch', 'label' => 'Branch'],
                     ['key' => 'stock', 'label' => 'On hand', 'format' => 'number'],
                     ['key' => 'value', 'label' => 'Value', 'format' => 'money'],
                     ['key' => 'last_sale', 'label' => 'Last sale', 'format' => 'date'],
@@ -626,20 +599,17 @@ class ReportsController extends Controller
     /**
      * Warranty cover, serialised units and stock expiry in one ledger view.
      */
-    private function assetsSection(Carbon $start, Carbon $end, ?int $branchId): array
+    private function assetsSection(Carbon $start, Carbon $end): array
     {
         $warranty = DB::table('sale_items')
             ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
             ->join('products', 'products.id', '=', 'sale_items.product_id')
-            ->join('branches', 'branches.id', '=', 'sales.branch_id')
             // The cover frozen onto the sale line, not today's product policy.
             ->whereNotNull('sale_items.warranty_expires_at')
             ->where('sales.status', 'completed')
-            ->when($branchId, fn ($q) => $q->where('sales.branch_id', $branchId))
             ->orderByDesc('sales.created_at')
             ->limit(200)
             ->get([
-                'branches.name as branch',
                 'products.name as product',
                 'sale_items.quantity',
                 'sale_items.warranty_type',
@@ -653,7 +623,6 @@ class ReportsController extends Controller
                 $daysLeft = (int) now()->startOfDay()->diffInDays($expires->copy()->startOfDay(), false);
 
                 return [
-                    'branch' => $row->branch,
                     'product' => $row->product,
                     'quantity' => (float) $row->quantity,
                     'sold_at' => $soldAt->toDateString(),
@@ -667,14 +636,11 @@ class ReportsController extends Controller
 
         $serials = DB::table('stock_serials')
             ->join('products', 'products.id', '=', 'stock_serials.product_id')
-            ->join('branches', 'branches.id', '=', 'stock_serials.branch_id')
-            ->when($branchId, fn ($q) => $q->where('stock_serials.branch_id', $branchId))
             ->orderByDesc('stock_serials.created_at')
             ->limit(200)
             ->get([
                 'stock_serials.serial_no',
                 'products.name as product',
-                'branches.name as branch',
                 'stock_serials.status',
                 'stock_serials.sold_at',
                 'stock_serials.warranty_expires_at',
@@ -682,7 +648,6 @@ class ReportsController extends Controller
             ->map(fn ($row) => [
                 'serial_no' => $row->serial_no,
                 'product' => $row->product,
-                'branch' => $row->branch,
                 'status' => ucfirst(str_replace('_', ' ', $row->status)),
                 'sold_at' => $row->sold_at ? Carbon::parse($row->sold_at)->toDateString() : '—',
                 'cover_ends' => $row->warranty_expires_at ? Carbon::parse($row->warranty_expires_at)->toDateString() : '—',
@@ -692,15 +657,12 @@ class ReportsController extends Controller
 
         $batches = DB::table('stock_lots')
             ->join('products', 'products.id', '=', 'stock_lots.product_id')
-            ->join('branches', 'branches.id', '=', 'stock_lots.branch_id')
             ->where('stock_lots.quantity_remaining', '>', 0)
             ->whereNotNull('stock_lots.expiry_date')
-            ->when($branchId, fn ($q) => $q->where('stock_lots.branch_id', $branchId))
             ->orderBy('stock_lots.expiry_date')
             ->limit(200)
             ->get([
                 'products.name as product',
-                'branches.name as branch',
                 'stock_lots.batch_no',
                 'stock_lots.expiry_date',
                 'stock_lots.quantity_remaining',
@@ -711,7 +673,6 @@ class ReportsController extends Controller
 
                 return [
                     'product' => $row->product,
-                    'branch' => $row->branch,
                     'batch_no' => $row->batch_no ?: '—',
                     'expiry_date' => $expiry->toDateString(),
                     'quantity' => (float) $row->quantity_remaining,
@@ -732,7 +693,6 @@ class ReportsController extends Controller
             'tables' => [
                 $this->table('warranty', 'Warranty registry', [
                     ['key' => 'product', 'label' => 'Product'],
-                    ['key' => 'branch', 'label' => 'Branch'],
                     ['key' => 'quantity', 'label' => 'Units', 'format' => 'number'],
                     ['key' => 'sold_at', 'label' => 'Sold', 'format' => 'date'],
                     ['key' => 'expires_on', 'label' => 'Cover ends', 'format' => 'date'],
@@ -742,14 +702,12 @@ class ReportsController extends Controller
                 $this->table('serials', 'Serial register', [
                     ['key' => 'serial_no', 'label' => 'Serial / IMEI'],
                     ['key' => 'product', 'label' => 'Product'],
-                    ['key' => 'branch', 'label' => 'Branch'],
                     ['key' => 'status', 'label' => 'Status'],
                     ['key' => 'sold_at', 'label' => 'Sold'],
                     ['key' => 'cover_ends', 'label' => 'Cover ends'],
                 ], $serials),
                 $this->table('batches', 'Batch expiry', [
                     ['key' => 'product', 'label' => 'Product'],
-                    ['key' => 'branch', 'label' => 'Branch'],
                     ['key' => 'batch_no', 'label' => 'Batch'],
                     ['key' => 'expiry_date', 'label' => 'Expiry', 'format' => 'date'],
                     ['key' => 'quantity', 'label' => 'On hand', 'format' => 'number'],
@@ -764,12 +722,12 @@ class ReportsController extends Controller
         ];
     }
 
-    private function operationsSection(Carbon $start, Carbon $end, ?int $branchId): array
+    private function operationsSection(Carbon $start, Carbon $end): array
     {
-        $daily = $this->dailyClose($start, $end, $branchId);
-        $drawer = $this->drawerSummary($start, $end, $branchId);
-        $fuel = $this->fuelSummary($start, $end, $branchId);
-        $delivery = $this->deliveryCosts($start, $end, $branchId);
+        $daily = $this->dailyClose($start, $end);
+        $drawer = $this->drawerSummary($start, $end);
+        $fuel = $this->fuelSummary($start, $end);
+        $delivery = $this->deliveryCosts($start, $end);
 
         return [
             'cards' => [
@@ -812,12 +770,12 @@ class ReportsController extends Controller
         ];
     }
 
-    private function governanceSection(Carbon $start, Carbon $end, ?int $branchId): array
+    private function governanceSection(Carbon $start, Carbon $end): array
     {
-        $health = $this->dataHealth($branchId);
-        $ledger = $this->recentLedger($branchId);
-        $drawer = $this->drawerSummary($start, $end, $branchId);
-        $payments = $this->recentSupplierPayments($branchId);
+        $health = $this->dataHealth();
+        $ledger = $this->recentLedger();
+        $drawer = $this->drawerSummary($start, $end);
+        $payments = $this->recentSupplierPayments();
 
         return [
             'cards' => [
@@ -860,17 +818,16 @@ class ReportsController extends Controller
     // Shared report queries
     // -----------------------------------------------------------------
 
-    private function profitAndLoss(Carbon $start, Carbon $end, ?int $branchId): array
+    private function profitAndLoss(Carbon $start, Carbon $end): array
     {
-        $revenue = (float) $this->salesItemsQuery($start, $end, $branchId)->sum('sale_items.total_price');
-        $cogs = (float) $this->salesItemsQuery($start, $end, $branchId)
+        $revenue = (float) $this->salesItemsQuery($start, $end)->sum('sale_items.total_price');
+        $cogs = (float) $this->salesItemsQuery($start, $end)
             ->join('products', 'products.id', '=', 'sale_items.product_id')
             ->sum(DB::raw('sale_items.quantity * COALESCE(sale_items.unit_cost, products.buying_price)'));
 
         $returnsQuery = DB::table('customer_returns')
             ->where('status', 'active')
             ->whereBetween('return_date', [$start->toDateString(), $end->toDateString()]);
-        $this->scopeBranch($returnsQuery, $branchId);
 
         $returns = (float) (clone $returnsQuery)->sum('total_amount');
         // Prefer the cost frozen onto the original sale line. Services and
@@ -889,18 +846,16 @@ class ReportsController extends Controller
             ->leftJoin('products', 'products.id', '=', 'customer_return_items.product_id')
             ->where('customer_returns.status', 'active')
             ->whereBetween('customer_returns.return_date', [$start->toDateString(), $end->toDateString()])
-            ->when($branchId, fn ($q) => $q->where('customer_returns.branch_id', $branchId))
             ->sum(DB::raw('customer_return_items.quantity * COALESCE(invoice_lines.unit_cost, pos_lines.unit_cost, products.buying_price, 0)'));
 
         $opex = (float) DB::table('expenses')
             ->whereNull('deleted_at')
             ->whereBetween('expense_date', [$start->toDateString(), $end->toDateString()])
-            ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
             ->sum('amount');
 
         // Units issued free under a claim leave stock but never create a sale
         // line, so their cost is deducted separately or it vanishes from profit.
-        $warranty = $this->warrantyCost($start, $end, $branchId);
+        $warranty = $this->warrantyCost($start, $end);
 
         $netRevenue = round($revenue - $returns, 2);
         $netCogs = round($cogs - $returnsCost, 2);
@@ -917,18 +872,18 @@ class ReportsController extends Controller
         ];
     }
 
-    private function pnlTrend(string $month, ?int $branchId): array
+    private function pnlTrend(string $month): array
     {
         $current = Carbon::createFromFormat('Y-m', $month)->startOfMonth();
         $from = $current->copy()->subMonths(11)->startOfMonth();
         $to = $current->copy()->endOfMonth();
 
-        $revenue = $this->salesItemsQuery($from, $to, $branchId)
+        $revenue = $this->salesItemsQuery($from, $to)
             ->selectRaw("to_char(sales.created_at, 'YYYY-MM') as bucket, SUM(sale_items.total_price) as amount")
             ->groupBy('bucket')
             ->pluck('amount', 'bucket');
 
-        $cogs = $this->salesItemsQuery($from, $to, $branchId)
+        $cogs = $this->salesItemsQuery($from, $to)
             ->join('products', 'products.id', '=', 'sale_items.product_id')
             ->selectRaw("to_char(sales.created_at, 'YYYY-MM') as bucket, SUM(sale_items.quantity * COALESCE(sale_items.unit_cost, products.buying_price)) as amount")
             ->groupBy('bucket')
@@ -937,7 +892,6 @@ class ReportsController extends Controller
         $returns = DB::table('customer_returns')
             ->where('status', 'active')
             ->whereBetween('return_date', [$from->toDateString(), $to->toDateString()])
-            ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
             ->selectRaw("to_char(return_date, 'YYYY-MM') as bucket, SUM(total_amount) as amount")
             ->groupBy('bucket')
             ->pluck('amount', 'bucket');
@@ -945,7 +899,6 @@ class ReportsController extends Controller
         $opex = DB::table('expenses')
             ->whereNull('deleted_at')
             ->whereBetween('expense_date', [$from->toDateString(), $to->toDateString()])
-            ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
             ->selectRaw("to_char(expense_date, 'YYYY-MM') as bucket, SUM(amount) as amount")
             ->groupBy('bucket')
             ->pluck('amount', 'bucket');
@@ -955,7 +908,6 @@ class ReportsController extends Controller
             ->where('stock_adjustments.movement_type', StockLedger::WARRANTY_REPLACEMENT)
             ->where('stock_adjustments.type', 'out')
             ->whereBetween('stock_adjustments.created_at', [$from, $to])
-            ->when($branchId, fn ($q) => $q->where('stock_adjustments.branch_id', $branchId))
             ->selectRaw("to_char(stock_adjustments.created_at, 'YYYY-MM') as bucket")
             ->selectRaw('SUM(stock_adjustments.quantity * COALESCE(products.buying_price, 0)) as amount')
             ->groupBy('bucket')
@@ -984,13 +936,12 @@ class ReportsController extends Controller
         return $rows;
     }
 
-    private function expenseSummary(Carbon $start, Carbon $end, ?int $branchId): array
+    private function expenseSummary(Carbon $start, Carbon $end): array
     {
         $rows = DB::table('expenses')
             ->leftJoin('expense_categories', 'expense_categories.id', '=', 'expenses.expense_category_id')
             ->whereNull('expenses.deleted_at')
             ->whereBetween('expenses.expense_date', [$start->toDateString(), $end->toDateString()])
-            ->when($branchId, fn ($q) => $q->where('expenses.branch_id', $branchId))
             ->selectRaw("COALESCE(expense_categories.name, 'Uncategorised') as category, COUNT(*) as entries, SUM(expenses.amount) as amount")
             ->groupByRaw("COALESCE(expense_categories.name, 'Uncategorised')")
             ->orderByDesc('amount')
@@ -1001,39 +952,23 @@ class ReportsController extends Controller
         return ['rows' => $rows];
     }
 
-    private function valuationSummary(Carbon $end, ?int $branchId): array
+    private function valuationSummary(Carbon $end): array
     {
         $current = DB::table('stocks')
             ->join('products', 'products.id', '=', 'stocks.product_id')
-            ->when($branchId, fn ($q) => $q->where('stocks.branch_id', $branchId))
             ->selectRaw('COALESCE(SUM(stocks.current_stock), 0) as quantity, COALESCE(SUM(stocks.current_stock * COALESCE(products.buying_price, 0)), 0) as value')
             ->first();
 
-        $branches = DB::table('stocks')
-            ->join('products', 'products.id', '=', 'stocks.product_id')
-            ->join('branches', 'branches.id', '=', 'stocks.branch_id')
-            ->when($branchId, fn ($q) => $q->where('stocks.branch_id', $branchId))
-            ->selectRaw('branches.id as branch_id, branches.name as branch')
-            ->selectRaw('COALESCE(SUM(stocks.current_stock), 0) as quantity')
-            ->selectRaw('COALESCE(SUM(stocks.current_stock * COALESCE(products.buying_price, 0)), 0) as value')
-            ->groupBy('branches.id', 'branches.name')
-            ->orderBy('branches.name')
-            ->get();
-
-        $latest = StockValueSnapshot::query()
-            ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
+        $snapshot = StockValueSnapshot::query()
             ->where('snapshot_date', '<=', $end->toDateString())
             ->orderByDesc('snapshot_date')
-            ->get()
-            ->groupBy('branch_id')
-            ->map(fn ($items) => (float) $items->first()->total_value);
+            ->value('total_value');
 
-        $rows = $branches->map(fn ($row) => [
-            'branch' => $row->branch,
-            'quantity' => round((float) $row->quantity, 3),
-            'value' => round((float) $row->value, 2),
-            'snapshot' => $latest[$row->branch_id] ?? null,
-        ])->values()->all();
+        $rows = [[
+            'quantity' => round((float) ($current->quantity ?? 0), 3),
+            'value' => round((float) ($current->value ?? 0), 2),
+            'snapshot' => $snapshot !== null ? (float) $snapshot : null,
+        ]];
 
         return [
             'current_qty' => (float) ($current->quantity ?? 0),
@@ -1042,12 +977,11 @@ class ReportsController extends Controller
         ];
     }
 
-    private function agedReceivables(?int $branchId): array
+    private function agedReceivables(): array
     {
         $debts = DB::table('customer_debts')
             ->where('status', 'active')
             ->where('balance', '>', 0)
-            ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
             ->get(['customer_id', 'balance', 'due_date', 'created_at']);
 
         $rows = $this->bucketRows($debts, 'customer_id', 'customers');
@@ -1056,11 +990,10 @@ class ReportsController extends Controller
         return ['rows' => $rows, 'total' => $total];
     }
 
-    private function agedPayables(?int $branchId): array
+    private function agedPayables(): array
     {
         $bills = DB::table('supplier_bills')
             ->whereNotIn('status', [SupplierBill::STATUS_PAID])
-            ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
             ->get(['supplier_id', DB::raw('amount - paid_amount as balance'), 'due_date', 'bill_date']);
 
         $bills = $bills->map(function ($bill) {
@@ -1114,13 +1047,12 @@ class ReportsController extends Controller
             ->all();
     }
 
-    private function taxSummary(Carbon $start, Carbon $end, ?int $branchId): array
+    private function taxSummary(Carbon $start, Carbon $end): array
     {
         $rows = DB::table('invoice_items')
             ->join('invoices', 'invoices.id', '=', 'invoice_items.invoice_id')
             ->whereNull('invoices.voided_at')
             ->whereBetween('invoices.invoice_date', [$start->toDateString(), $end->toDateString()])
-            ->when($branchId, fn ($q) => $q->where('invoices.branch_id', $branchId))
             ->selectRaw("COALESCE(invoice_items.tax_class, 'Standard') as tax_class")
             ->selectRaw('COALESCE(invoice_items.tax_rate, 0) as rate')
             ->selectRaw('SUM(invoice_items.sub_total) as taxable')
@@ -1137,14 +1069,13 @@ class ReportsController extends Controller
         ];
     }
 
-    private function budgetComparison(Carbon $start, Carbon $end, ?int $branchId, array $pnl, array $expenses): array
+    private function budgetComparison(Carbon $start, Carbon $end, array $pnl, array $expenses): array
     {
         $from = $start->format('Y-m');
         $to = $end->format('Y-m');
         $periodLabel = $from === $to ? $from : $from.' to '.$to;
 
         $budgets = Budget::query()
-            ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
             ->whereBetween('period', [$from, $to])
             ->with('lines')
             ->get();
@@ -1194,12 +1125,11 @@ class ReportsController extends Controller
         return ['rows' => $rows];
     }
 
-    private function stockMovement(Carbon $start, Carbon $end, ?int $branchId): array
+    private function stockMovement(Carbon $start, Carbon $end): array
     {
         return DB::table('stock_adjustments')
             ->join('products', 'products.id', '=', 'stock_adjustments.product_id')
             ->whereBetween('stock_adjustments.created_at', [$start, $end])
-            ->when($branchId, fn ($q) => $q->where('stock_adjustments.branch_id', $branchId))
             ->selectRaw('stock_adjustments.movement_type as movement')
             ->selectRaw("SUM(CASE WHEN stock_adjustments.type = 'in' THEN stock_adjustments.quantity ELSE 0 END) as in_qty")
             ->selectRaw("SUM(CASE WHEN stock_adjustments.type = 'out' THEN stock_adjustments.quantity ELSE 0 END) as out_qty")
@@ -1216,34 +1146,30 @@ class ReportsController extends Controller
      * Replacement units leave stock at cost with no matching sale, so their
      * value is a warranty cost rather than revenue or COGS.
      */
-    private function warrantyCost(Carbon $start, Carbon $end, ?int $branchId): float
+    private function warrantyCost(Carbon $start, Carbon $end): float
     {
         return round((float) DB::table('stock_adjustments')
             ->join('products', 'products.id', '=', 'stock_adjustments.product_id')
             ->where('stock_adjustments.movement_type', StockLedger::WARRANTY_REPLACEMENT)
             ->where('stock_adjustments.type', 'out')
             ->whereBetween('stock_adjustments.created_at', [$start, $end])
-            ->when($branchId, fn ($q) => $q->where('stock_adjustments.branch_id', $branchId))
             ->sum(DB::raw('stock_adjustments.quantity * COALESCE(products.buying_price, 0)')), 2);
     }
 
-    private function warrantyReplacements(Carbon $start, Carbon $end, ?int $branchId): array
+    private function warrantyReplacements(Carbon $start, Carbon $end): array
     {
         return DB::table('stock_adjustments')
             ->join('products', 'products.id', '=', 'stock_adjustments.product_id')
-            ->join('branches', 'branches.id', '=', 'stock_adjustments.branch_id')
             ->join('warranty_claims', 'warranty_claims.id', '=', 'stock_adjustments.source_id')
             ->leftJoin('stock_serials as replaced_units', 'replaced_units.id', '=', 'warranty_claims.stock_serial_id')
             ->leftJoin('stock_serials as issued_units', 'issued_units.id', '=', 'warranty_claims.replacement_serial_id')
             ->where('stock_adjustments.movement_type', StockLedger::WARRANTY_REPLACEMENT)
             ->where('stock_adjustments.source_type', WarrantyClaim::class)
             ->whereBetween('stock_adjustments.created_at', [$start, $end])
-            ->when($branchId, fn ($q) => $q->where('stock_adjustments.branch_id', $branchId))
             ->select([
                 'warranty_claims.claim_number',
                 'warranty_claims.opened_at',
                 'products.name as product',
-                'branches.name as branch',
                 'replaced_units.serial_no as replaced_serial',
                 'issued_units.serial_no as issued_serial',
             ])
@@ -1255,7 +1181,6 @@ class ReportsController extends Controller
                 'claim' => $row->claim_number,
                 'date' => $row->opened_at ? Carbon::parse($row->opened_at)->toDateString() : '—',
                 'product' => $row->product,
-                'branch' => $row->branch,
                 'replaced_serial' => $row->replaced_serial ?? '—',
                 'issued_serial' => $row->issued_serial ?? '—',
                 'cost' => round((float) $row->cost, 2),
@@ -1263,14 +1188,13 @@ class ReportsController extends Controller
             ->all();
     }
 
-    private function countVariances(Carbon $start, Carbon $end, ?int $branchId): array
+    private function countVariances(Carbon $start, Carbon $end): array
     {
         return DB::table('stock_count_sessions')
             ->join('stock_count_lines', 'stock_count_lines.stock_count_session_id', '=', 'stock_count_sessions.id')
             ->join('products', 'products.id', '=', 'stock_count_lines.product_id')
             ->where('stock_count_sessions.status', 'posted')
             ->whereBetween('stock_count_sessions.posted_at', [$start, $end])
-            ->when($branchId, fn ($q) => $q->where('stock_count_sessions.branch_id', $branchId))
             ->selectRaw('stock_count_sessions.reference, stock_count_sessions.posted_at')
             ->selectRaw('COUNT(stock_count_lines.counted_qty) as lines')
             ->selectRaw('SUM(CASE WHEN stock_count_lines.counted_qty IS NOT NULL THEN stock_count_lines.counted_qty - stock_count_lines.system_qty ELSE 0 END) as variance_qty')
@@ -1282,13 +1206,12 @@ class ReportsController extends Controller
             ->all();
     }
 
-    private function cashMovement(Carbon $start, Carbon $end, ?int $branchId): array
+    private function cashMovement(Carbon $start, Carbon $end): array
     {
         $in = DB::table('payments')
             ->where('status', 'completed')
             ->where('method', '!=', 'credit_limit')
             ->whereBetween('payment_date', [$start->toDateString(), $end->toDateString()])
-            ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
             ->selectRaw("COALESCE(method, 'other') as method")
             ->selectRaw("SUM(CASE WHEN type = 'refund' THEN -amount ELSE amount END) as amount")
             ->groupBy('method')
@@ -1297,14 +1220,12 @@ class ReportsController extends Controller
         $expenses = DB::table('expenses')
             ->whereNull('deleted_at')
             ->whereBetween('expense_date', [$start->toDateString(), $end->toDateString()])
-            ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
             ->selectRaw("COALESCE(payment_method, 'other') as method, SUM(amount) as amount")
             ->groupBy('method')
             ->pluck('amount', 'method');
 
         $bills = DB::table('supplier_bill_payments')
             ->whereBetween('paid_on', [$start->toDateString(), $end->toDateString()])
-            ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
             ->selectRaw("COALESCE(method, 'other') as method, SUM(amount) as amount")
             ->groupBy('method')
             ->pluck('amount', 'method');
@@ -1334,11 +1255,10 @@ class ReportsController extends Controller
         ];
     }
 
-    private function dailyClose(Carbon $start, Carbon $end, ?int $branchId): array
+    private function dailyClose(Carbon $start, Carbon $end): array
     {
         $rows = DB::table('pos_sessions')
             ->whereBetween('start_time', [$start, $end])
-            ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
             ->selectRaw("to_char(start_time, 'YYYY-MM-DD') as date")
             ->selectRaw('COUNT(*) as sessions')
             ->selectRaw('COALESCE(SUM(opening_cash), 0) as opening')
@@ -1353,14 +1273,13 @@ class ReportsController extends Controller
         $variance = round((float) collect($rows)->sum('difference'), 2);
         $shortages = (int) DB::table('pos_sessions')
             ->whereBetween('start_time', [$start, $end])
-            ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
             ->where('cash_difference', '<', 0)
             ->count();
 
         return ['rows' => $rows, 'variance' => $variance, 'shortages' => $shortages];
     }
 
-    private function discountUsage(Carbon $start, Carbon $end, ?int $branchId): array
+    private function discountUsage(Carbon $start, Carbon $end): array
     {
         $invoice = DB::table('invoice_items')
             ->join('invoices', 'invoices.id', '=', 'invoice_items.invoice_id')
@@ -1368,7 +1287,6 @@ class ReportsController extends Controller
             ->whereNotNull('invoice_items.discount_id')
             ->whereNull('invoices.voided_at')
             ->whereBetween('invoices.invoice_date', [$start->toDateString(), $end->toDateString()])
-            ->when($branchId, fn ($q) => $q->where('invoices.branch_id', $branchId))
             ->selectRaw("COALESCE(discounts.label, 'Discount #' || invoice_items.discount_id) as discount, COUNT(*) as uses, SUM(invoice_items.discount_amount) as amount")
             ->groupByRaw("COALESCE(discounts.label, 'Discount #' || invoice_items.discount_id)")
             ->get();
@@ -1378,7 +1296,6 @@ class ReportsController extends Controller
             ->leftJoin('discounts', 'discounts.id', '=', 'pos_sale_items.discount_id')
             ->whereNotNull('pos_sale_items.discount_id')
             ->whereBetween('pos_sales.created_at', [$start, $end])
-            ->when($branchId, fn ($q) => $q->where('pos_sales.branch_id', $branchId))
             ->selectRaw("COALESCE(discounts.label, 'Discount #' || pos_sale_items.discount_id) as discount, COUNT(*) as uses, SUM(pos_sale_items.discount_amount) as amount")
             ->groupByRaw("COALESCE(discounts.label, 'Discount #' || pos_sale_items.discount_id)")
             ->get();
@@ -1398,11 +1315,10 @@ class ReportsController extends Controller
         return ['rows' => $rows];
     }
 
-    private function drawerSummary(Carbon $start, Carbon $end, ?int $branchId): array
+    private function drawerSummary(Carbon $start, Carbon $end): array
     {
         $rows = DB::table('drawer_opens')
             ->whereBetween('created_at', [$start, $end])
-            ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
             ->selectRaw('result, COUNT(*) as opens')
             ->groupBy('result')
             ->get()
@@ -1411,7 +1327,6 @@ class ReportsController extends Controller
 
         $recent = DB::table('drawer_opens')
             ->leftJoin('users', 'users.id', '=', 'drawer_opens.user_id')
-            ->when($branchId, fn ($q) => $q->where('drawer_opens.branch_id', $branchId))
             ->orderByDesc('drawer_opens.created_at')
             ->limit(20)
             ->get(['drawer_opens.receipt_number as receipt', 'drawer_opens.result', 'users.name as user', 'drawer_opens.created_at as at'])
@@ -1420,36 +1335,33 @@ class ReportsController extends Controller
 
         $total = (int) DB::table('drawer_opens')
             ->whereBetween('created_at', [$start, $end])
-            ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
             ->count();
 
         return ['rows' => $rows, 'recent' => $recent, 'total' => $total];
     }
 
-    private function salesQuery(Carbon $start, Carbon $end, ?int $branchId)
+    private function salesQuery(Carbon $start, Carbon $end)
     {
         $query = DB::table('sales')
             ->whereBetween('sales.created_at', [$start, $end])
             ->whereNotIn('sales.status', ['returned', 'cancelled']);
-        $this->scopeBranch($query, $branchId, 'sales.branch_id');
 
         return $query;
     }
 
-    private function salesItemsQuery(Carbon $start, Carbon $end, ?int $branchId)
+    private function salesItemsQuery(Carbon $start, Carbon $end)
     {
         $query = DB::table('sale_items')
             ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
             ->whereBetween('sales.created_at', [$start, $end])
             ->whereNotIn('sales.status', ['returned', 'cancelled']);
-        $this->scopeBranch($query, $branchId, 'sales.branch_id');
 
         return $query;
     }
 
-    private function salesBy(string $select, string $groupColumn, Carbon $start, Carbon $end, ?int $branchId, string $joinTable): array
+    private function salesBy(string $select, string $groupColumn, Carbon $start, Carbon $end, string $joinTable): array
     {
-        return $this->salesQuery($start, $end, $branchId)
+        return $this->salesQuery($start, $end)
             ->join($joinTable, $joinTable.'.id', '=', $groupColumn)
             ->selectRaw("COALESCE({$select}, 'Unassigned') as name")
             ->selectRaw('COUNT(*) as sales')
@@ -1467,9 +1379,9 @@ class ReportsController extends Controller
             ->all();
     }
 
-    private function salesByHour(Carbon $start, Carbon $end, ?int $branchId): array
+    private function salesByHour(Carbon $start, Carbon $end): array
     {
-        return $this->salesQuery($start, $end, $branchId)
+        return $this->salesQuery($start, $end)
             ->selectRaw('EXTRACT(HOUR FROM sales.created_at) as hour')
             ->selectRaw('COUNT(*) as sales')
             ->selectRaw('SUM(sales.total_amount) as revenue')
@@ -1484,9 +1396,9 @@ class ReportsController extends Controller
             ->all();
     }
 
-    private function salesByDimension(string $select, string $groupColumn, string $joinTable, Carbon $start, Carbon $end, ?int $branchId): array
+    private function salesByDimension(string $select, string $groupColumn, string $joinTable, Carbon $start, Carbon $end): array
     {
-        return $this->salesItemsQuery($start, $end, $branchId)
+        return $this->salesItemsQuery($start, $end)
             ->join('products', 'products.id', '=', 'sale_items.product_id')
             ->join($joinTable, $joinTable.'.id', '=', $groupColumn)
             ->selectRaw("COALESCE({$select}, 'Unassigned') as name")
@@ -1507,9 +1419,9 @@ class ReportsController extends Controller
             ->all();
     }
 
-    private function topCustomers(Carbon $start, Carbon $end, ?int $branchId): array
+    private function topCustomers(Carbon $start, Carbon $end): array
     {
-        return $this->salesQuery($start, $end, $branchId)
+        return $this->salesQuery($start, $end)
             ->join('customers', 'customers.id', '=', 'sales.customer_id')
             ->where('sales.customer_id', '>', 1)
             ->selectRaw('customers.name as name')
@@ -1524,11 +1436,10 @@ class ReportsController extends Controller
             ->all();
     }
 
-    private function quotationConversion(Carbon $start, Carbon $end, ?int $branchId): array
+    private function quotationConversion(Carbon $start, Carbon $end): array
     {
         return DB::table('quotations')
             ->whereBetween('quotation_date', [$start->toDateString(), $end->toDateString()])
-            ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
             ->selectRaw('status, COUNT(*) as count, SUM(total_amount) as value')
             ->groupBy('status')
             ->orderByDesc('count')
@@ -1537,46 +1448,11 @@ class ReportsController extends Controller
             ->all();
     }
 
-    private function branchComparison(Carbon $start, Carbon $end): array
-    {
-        $revenue = DB::table('sales')
-            ->join('branches', 'branches.id', '=', 'sales.branch_id')
-            ->whereBetween('sales.created_at', [$start, $end])
-            ->whereNotIn('sales.status', ['returned', 'cancelled'])
-            ->selectRaw('branches.name as branch, SUM(sales.total_amount) as revenue')
-            ->groupBy('branches.name')
-            ->pluck('revenue', 'branch');
-
-        $cogs = DB::table('sale_items')
-            ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
-            ->join('products', 'products.id', '=', 'sale_items.product_id')
-            ->join('branches', 'branches.id', '=', 'sales.branch_id')
-            ->whereBetween('sales.created_at', [$start, $end])
-            ->whereNotIn('sales.status', ['returned', 'cancelled'])
-            ->selectRaw('branches.name as branch, SUM(sale_items.quantity * COALESCE(sale_items.unit_cost, products.buying_price)) as cogs')
-            ->groupBy('branches.name')
-            ->pluck('cogs', 'branch');
-
-        return $revenue->map(function ($value, $branch) use ($cogs) {
-            $cost = (float) ($cogs[$branch] ?? 0);
-            $value = (float) $value;
-
-            return [
-                'branch' => $branch,
-                'revenue' => round($value, 2),
-                'cogs' => round($cost, 2),
-                'gross' => round($value - $cost, 2),
-                'margin' => $value > 0 ? round(($value - $cost) / $value * 100, 1) : 0,
-            ];
-        })->values()->all();
-    }
-
-    private function returnsByReason(Carbon $start, Carbon $end, ?int $branchId): array
+    private function returnsByReason(Carbon $start, Carbon $end): array
     {
         return DB::table('customer_returns')
             ->where('status', 'active')
             ->whereBetween('return_date', [$start->toDateString(), $end->toDateString()])
-            ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
             ->selectRaw("COALESCE(NULLIF(reason, ''), 'Unspecified') as reason")
             ->selectRaw('COUNT(*) as count')
             ->selectRaw('SUM(total_amount) as value')
@@ -1587,12 +1463,11 @@ class ReportsController extends Controller
             ->all();
     }
 
-    private function supplierSpend(Carbon $start, Carbon $end, ?int $branchId): array
+    private function supplierSpend(Carbon $start, Carbon $end): array
     {
         $rows = DB::table('supplier_bills')
             ->join('suppliers', 'suppliers.id', '=', 'supplier_bills.supplier_id')
             ->whereBetween('supplier_bills.bill_date', [$start->toDateString(), $end->toDateString()])
-            ->when($branchId, fn ($q) => $q->where('supplier_bills.branch_id', $branchId))
             ->selectRaw('suppliers.name as supplier')
             ->selectRaw('COUNT(supplier_bills.id) as bills')
             ->selectRaw('SUM(supplier_bills.amount) as billed')
@@ -1607,12 +1482,11 @@ class ReportsController extends Controller
         return ['rows' => $rows, 'total' => round((float) collect($rows)->sum('billed'), 2), 'count' => (int) collect($rows)->sum('bills')];
     }
 
-    private function openBills(?int $branchId): array
+    private function openBills(): array
     {
         return DB::table('supplier_bills')
             ->join('suppliers', 'suppliers.id', '=', 'supplier_bills.supplier_id')
             ->whereNotIn('supplier_bills.status', [SupplierBill::STATUS_PAID])
-            ->when($branchId, fn ($q) => $q->where('supplier_bills.branch_id', $branchId))
             ->orderBy('supplier_bills.due_date')
             ->limit(100)
             ->get([
@@ -1630,13 +1504,12 @@ class ReportsController extends Controller
             ->all();
     }
 
-    private function priceHistory(?int $branchId): array
+    private function priceHistory(): array
     {
         return DB::table('purchase_order_items')
             ->join('purchase_orders', 'purchase_orders.id', '=', 'purchase_order_items.purchase_order_id')
             ->join('products', 'products.id', '=', 'purchase_order_items.product_id')
             ->leftJoin('suppliers', 'suppliers.id', '=', 'purchase_orders.supplier_id')
-            ->when($branchId, fn ($q) => $q->where('purchase_orders.branch_id', $branchId))
             ->where('purchase_orders.order_date', '>=', now()->subMonths(6)->toDateString())
             ->orderByDesc('purchase_orders.order_date')
             ->limit(50)
@@ -1651,14 +1524,13 @@ class ReportsController extends Controller
             ->all();
     }
 
-    private function purchaseLeadTime(Carbon $start, Carbon $end, ?int $branchId): array
+    private function purchaseLeadTime(Carbon $start, Carbon $end): array
     {
         return DB::table('purchase_orders')
             ->join('suppliers', 'suppliers.id', '=', 'purchase_orders.supplier_id')
             ->whereNotNull('purchase_orders.received_at')
             ->whereNotNull('purchase_orders.order_date')
             ->whereBetween('purchase_orders.order_date', [$start->toDateString(), $end->toDateString()])
-            ->when($branchId, fn ($q) => $q->where('purchase_orders.branch_id', $branchId))
             ->selectRaw('suppliers.name as supplier')
             ->selectRaw('COUNT(*) as orders')
             ->selectRaw('ROUND(AVG(EXTRACT(EPOCH FROM (purchase_orders.received_at - purchase_orders.order_date)) / 86400)::numeric, 1) as days')
@@ -1669,13 +1541,12 @@ class ReportsController extends Controller
             ->all();
     }
 
-    private function supplierReturns(Carbon $start, Carbon $end, ?int $branchId): array
+    private function supplierReturns(Carbon $start, Carbon $end): array
     {
         $rows = DB::table('supplier_returns')
             ->join('suppliers', 'suppliers.id', '=', 'supplier_returns.supplier_id')
             ->where('supplier_returns.status', 'active')
             ->whereBetween('supplier_returns.return_date', [$start->toDateString(), $end->toDateString()])
-            ->when($branchId, fn ($q) => $q->where('supplier_returns.branch_id', $branchId))
             ->selectRaw('suppliers.name as supplier')
             ->selectRaw('COUNT(*) as count')
             ->selectRaw('SUM(supplier_returns.total_amount) as value')
@@ -1689,17 +1560,14 @@ class ReportsController extends Controller
         return ['rows' => $rows, 'total' => round((float) collect($rows)->sum('value'), 2)];
     }
 
-    private function lowStock(?int $branchId): array
+    private function lowStock(): array
     {
         return DB::table('stocks')
             ->join('products', 'products.id', '=', 'stocks.product_id')
-            ->join('branches', 'branches.id', '=', 'stocks.branch_id')
             ->whereColumn('stocks.current_stock', '<=', 'stocks.reorder_level')
-            ->when($branchId, fn ($q) => $q->where('stocks.branch_id', $branchId))
             ->orderByRaw('(stocks.reorder_level - stocks.current_stock) DESC')
             ->limit(60)
             ->get([
-                'branches.name as branch',
                 'products.name as product',
                 'products.sku',
                 'stocks.current_stock as stock',
@@ -1710,12 +1578,11 @@ class ReportsController extends Controller
             ->all();
     }
 
-    private function stockAging(?int $branchId): array
+    private function stockAging(): array
     {
         return DB::table('stock_lots')
             ->join('products', 'products.id', '=', 'stock_lots.product_id')
             ->where('stock_lots.quantity_remaining', '>', 0)
-            ->when($branchId, fn ($q) => $q->where('stock_lots.branch_id', $branchId))
             ->selectRaw("CASE
                 WHEN stock_lots.received_at >= NOW() - INTERVAL '30 days' THEN '0-30 days'
                 WHEN stock_lots.received_at >= NOW() - INTERVAL '60 days' THEN '31-60 days'
@@ -1736,7 +1603,7 @@ class ReportsController extends Controller
             ->all();
     }
 
-    private function deadStock(?int $branchId): array
+    private function deadStock(): array
     {
         $lastSales = DB::table('sale_items')
             ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
@@ -1745,19 +1612,16 @@ class ReportsController extends Controller
 
         return DB::table('stocks')
             ->join('products', 'products.id', '=', 'stocks.product_id')
-            ->join('branches', 'branches.id', '=', 'stocks.branch_id')
             ->leftJoinSub($lastSales, 'sold', 'sold.product_id', '=', 'products.id')
             ->where('stocks.current_stock', '>', 0)
             ->where(function ($q) {
                 $q->whereNull('sold.last_sale')
                     ->orWhere('sold.last_sale', '<', now()->subDays(90));
             })
-            ->when($branchId, fn ($q) => $q->where('stocks.branch_id', $branchId))
             ->orderByRaw('stocks.current_stock * COALESCE(products.buying_price, 0) DESC')
             ->limit(60)
             ->get([
                 'products.name as product',
-                'branches.name as branch',
                 'stocks.current_stock as stock',
                 DB::raw('stocks.current_stock * COALESCE(products.buying_price, 0) as value'),
                 'sold.last_sale',
@@ -1766,19 +1630,18 @@ class ReportsController extends Controller
             ->all();
     }
 
-    private function stockTurnover(Carbon $start, Carbon $end, ?int $branchId, float $currentValue): array
+    private function stockTurnover(Carbon $start, Carbon $end, float $currentValue): array
     {
         $from = $end->copy()->subDays(90)->startOfDay();
 
         $inventory = DB::table('stocks')
             ->join('products', 'products.id', '=', 'stocks.product_id')
-            ->when($branchId, fn ($q) => $q->where('stocks.branch_id', $branchId))
             ->selectRaw('stocks.product_id')
             ->selectRaw('SUM(stocks.current_stock) as stock')
             ->selectRaw('SUM(stocks.current_stock * COALESCE(products.buying_price, 0)) as value')
             ->groupBy('stocks.product_id');
 
-        $rows = $this->salesItemsQuery($from, $end, $branchId)
+        $rows = $this->salesItemsQuery($from, $end)
             ->join('products', 'products.id', '=', 'sale_items.product_id')
             ->leftJoinSub($inventory, 'inv', 'inv.product_id', '=', 'products.id')
             ->selectRaw('products.name as product')
@@ -1816,32 +1679,23 @@ class ReportsController extends Controller
         ];
     }
 
-    private function deliveryCosts(Carbon $start, Carbon $end, ?int $branchId): array
+    private function deliveryCosts(Carbon $start, Carbon $end): array
     {
-        $transfers = DB::table('stock_transfers')
-            ->whereBetween('transfer_date', [$start->toDateString(), $end->toDateString()])
-            ->when($branchId, fn ($q) => $q->where('source_branch_id', $branchId))
-            ->selectRaw('COUNT(*) as count, COALESCE(SUM(delivery_cost), 0) as cost')
-            ->first();
-
         $purchases = DB::table('purchase_orders')
             ->whereBetween('order_date', [$start->toDateString(), $end->toDateString()])
-            ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
             ->selectRaw('COUNT(*) as count, COALESCE(SUM(delivery_cost), 0) as cost')
             ->first();
 
         return [
-            ['type' => 'Stock transfers', 'count' => (int) ($transfers->count ?? 0), 'cost' => round((float) ($transfers->cost ?? 0), 2)],
             ['type' => 'Purchase orders', 'count' => (int) ($purchases->count ?? 0), 'cost' => round((float) ($purchases->cost ?? 0), 2)],
         ];
     }
 
-    private function fuelSummary(Carbon $start, Carbon $end, ?int $branchId): array
+    private function fuelSummary(Carbon $start, Carbon $end): array
     {
         $rows = DB::table('vehicle_fuel_entries')
             ->join('vehicles', 'vehicles.id', '=', 'vehicle_fuel_entries.vehicle_id')
             ->whereBetween('vehicle_fuel_entries.entry_date', [$start->toDateString(), $end->toDateString()])
-            ->when($branchId, fn ($q) => $q->where('vehicles.branch_id', $branchId))
             ->selectRaw('vehicles.name as vehicle')
             ->selectRaw('COUNT(*) as entries')
             ->selectRaw('COALESCE(SUM(vehicle_fuel_entries.litres), 0) as litres')
@@ -1860,12 +1714,11 @@ class ReportsController extends Controller
         ];
     }
 
-    private function recentLedger(?int $branchId): array
+    private function recentLedger(): array
     {
         return DB::table('stock_adjustments')
             ->join('products', 'products.id', '=', 'stock_adjustments.product_id')
             ->leftJoin('users', 'users.id', '=', 'stock_adjustments.user_id')
-            ->when($branchId, fn ($q) => $q->where('stock_adjustments.branch_id', $branchId))
             ->orderByDesc('stock_adjustments.created_at')
             ->limit(25)
             ->get([
@@ -1879,12 +1732,11 @@ class ReportsController extends Controller
             ->all();
     }
 
-    private function recentSupplierPayments(?int $branchId): array
+    private function recentSupplierPayments(): array
     {
         return DB::table('supplier_bill_payments')
             ->join('supplier_bills', 'supplier_bills.id', '=', 'supplier_bill_payments.supplier_bill_id')
             ->join('suppliers', 'suppliers.id', '=', 'supplier_bills.supplier_id')
-            ->when($branchId, fn ($q) => $q->where('supplier_bill_payments.branch_id', $branchId))
             ->orderByDesc('supplier_bill_payments.paid_on')
             ->limit(25)
             ->get([
@@ -1897,30 +1749,21 @@ class ReportsController extends Controller
             ->all();
     }
 
-    private function dataHealth(?int $branchId): array
+    private function dataHealth(): array
     {
-        $missingCostQuery = DB::table('sale_items');
-        if ($branchId) {
-            $missingCostQuery->join('sales', 'sales.id', '=', 'sale_items.sale_id')
-                ->where('sales.branch_id', $branchId);
-        }
-        $missingCost = (int) $missingCostQuery->whereNull('sale_items.unit_cost')->count();
+        $missingCost = (int) DB::table('sale_items')->whereNull('sale_items.unit_cost')->count();
 
         $negative = (int) DB::table('stocks')
-            ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
             ->where('current_stock', '<', 0)
             ->count();
 
         $overdue = DB::table('supplier_bills')
             ->whereNotIn('status', [SupplierBill::STATUS_PAID])
             ->whereNotNull('due_date')
-            ->where('due_date', '<', now()->toDateString())
-            ->when($branchId, fn ($q) => $q->where('branch_id', $branchId));
+            ->where('due_date', '<', now()->toDateString());
         $overdueCount = (clone $overdue)->count();
 
-        $lastSnapshot = StockValueSnapshot::query()
-            ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
-            ->max('snapshot_date');
+        $lastSnapshot = StockValueSnapshot::query()->max('snapshot_date');
 
         $rows = [
             ['check' => 'Sale lines missing cost snapshot', 'value' => $missingCost, 'status' => $missingCost === 0 ? 'Healthy' : 'Backfill needed'],
@@ -1995,38 +1838,6 @@ class ReportsController extends Controller
         $format = $start->year === $end->year ? 'j M' : 'j M Y';
 
         return $start->format($format).' – '.$end->format('j M Y');
-    }
-
-    private function resolveBranch(Request $request, string $branch): ?int
-    {
-        $user = $request->user();
-
-        if ($user && ! $user->isGlobal()) {
-            return $user->branch_id ? (int) $user->branch_id : null;
-        }
-
-        if ($branch === '' || $branch === 'all') {
-            return null;
-        }
-
-        return (int) $branch;
-    }
-
-    private function visibleBranches(Request $request)
-    {
-        $user = $request->user();
-
-        return Branch::query()
-            ->when($user && ! $user->isGlobal(), fn ($q) => $q->where('id', $user->branch_id))
-            ->orderBy('name')
-            ->get(['id', 'name']);
-    }
-
-    private function scopeBranch($query, ?int $branchId, string $column = 'branch_id'): void
-    {
-        if ($branchId) {
-            $query->where($column, $branchId);
-        }
     }
 
     private function table(string $key, string $title, array $columns, array $rows): array

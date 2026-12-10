@@ -33,7 +33,6 @@ const breadcrumbs: BreadcrumbItem[] = [
 interface PosSession {
     id: number;
     user_name: string;
-    branch_name: string;
     start_time: string;
     end_time: string;
     opening_cash: number;
@@ -310,15 +309,15 @@ export default function Index({
                         Sessions
                     </h2>
                     <p className="text-xs text-muted-foreground">
-                        Search by cashier, session ID or branch, then open a
-                        session for its cash movement.
+                        Search by cashier or session ID, then open a session for
+                        its cash movement.
                     </p>
                 </div>
 
                 <ModuleToolbar
                     search={filterForm.data.search}
                     onSearchChange={handleSearchChange}
-                    searchPlaceholder="Search cashier, ID or branch…"
+                    searchPlaceholder="Search cashier or ID…"
                     onClear={handleReset}
                     activeFilterCount={activeFilterCount}
                     onOpenFilters={() => setFilterDrawerOpen(true)}

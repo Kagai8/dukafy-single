@@ -156,7 +156,6 @@ class CatalogueSurfaceSyncTest extends QaTestCase
         $posItem = PosSaleItem::query()->where('product_id', $service->id)->latest('id')->firstOrFail();
 
         $return = CustomerReturn::withoutGlobalScopes()->create([
-            'branch_id' => $this->admin->branch_id ?? $this->warehouse->id,
             'customer_id' => $this->walkIn->id,
             'user_id' => $this->admin->id,
             'return_number' => 'CR-QA-0001',
@@ -182,7 +181,6 @@ class CatalogueSurfaceSyncTest extends QaTestCase
                 'section' => 'monthly_close',
                 'from' => now()->toDateString(),
                 'to' => now()->toDateString(),
-                'branch' => 'all',
             ]))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
@@ -197,7 +195,6 @@ class CatalogueSurfaceSyncTest extends QaTestCase
                 'tab' => 'profit_loss',
                 'start_date' => now()->toDateString(),
                 'end_date' => now()->toDateString(),
-                'branch_id' => 'all',
             ]))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page

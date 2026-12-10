@@ -62,7 +62,6 @@
             <tr>
                 <th width="12%">Date</th>
                 <th width="15%">Ref</th>
-                <th width="15%">Branch</th>
                 <th width="20%">Customer</th>
                 <th width="12%">Method</th>
                 <th width="14%">Received By</th>
@@ -74,7 +73,6 @@
             <tr>
                 <td>{{ $p->payment_date->format('d M Y') }}</td>
                 <td style="font-family: monospace;">{{ $p->transaction_ref }}</td>
-                <td>{{ $p->branch->name ?? '-' }}</td>
                 <td>{{ $p->payable->customer->name ?? 'Walk-in' }}</td>
                 <td>{{ ucfirst(str_replace('_', ' ', $p->method ?? '-')) }}</td>
                 <td>{{ $p->user->name ?? 'System' }}</td>
@@ -84,7 +82,7 @@
         </tbody>
         <tfoot>
             <tr class="total-row">
-                <td colspan="6" align="right" style="padding-right: 10px;">TOTAL COLLECTED:</td>
+                <td colspan="5" align="right" style="padding-right: 10px;">TOTAL COLLECTED:</td>
                 <td class="text-right amount total-cell">{{ number_format($grandTotal, 2) }}</td>
             </tr>
         </tfoot>

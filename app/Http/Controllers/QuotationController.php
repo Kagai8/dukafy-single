@@ -22,6 +22,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
+use Maatwebsite\Excel\Concerns\FromCollection;
+use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Facades\Excel;
 
 class QuotationController extends Controller
@@ -36,7 +38,6 @@ class QuotationController extends Controller
         $query = Quotation::with([
             'customer:id,name',
             'user:id,name',
-            'branch:id,name',
             'items.product:id,name',
         ]);
 
@@ -93,10 +94,9 @@ class QuotationController extends Controller
                 'price' => (float) $offer->unitPriceFor((float) $product->retail_price),
             ] : null);
         });
-        $productStocks = Stock::select('product_id', 'branch_id', 'current_stock')
+        $productStocks = Stock::select('product_id', 'current_stock')
             ->get()
-            ->groupBy('product_id')
-            ->map(fn ($stocks) => $stocks->keyBy('branch_id')->map(fn ($stock) => (float) $stock->current_stock));
+            ->mapWithKeys(fn ($stock) => [(int) $stock->product_id => (float) $stock->current_stock]);
 
         $totalCount = Quotation::count();
         $filteredCount = $query->count();
@@ -110,7 +110,6 @@ class QuotationController extends Controller
                 'customer_name' => $quote->customer->name ?? 'Unknown',
                 'customer_id' => $quote->customer_id,
                 'user_name' => $quote->user->name ?? 'System',
-                'branch_name' => $quote->branch->name ?? 'N/A',
                 'total_amount' => $quote->total_amount,
                 'status' => $quote->status,
                 'notes' => $quote->notes,
@@ -162,10 +161,6 @@ class QuotationController extends Controller
 
     public function store(Request $request)
     {
-        if (! Auth::user()->branchCanSell()) {
-            return back()->with('error', 'This branch is not set up to sell to customers.');
-        }
-
         $validated = $request->validate([
             'customer_id' => 'required|exists:customers,id',
             'quotation_date' => 'required|date',
@@ -199,8 +194,7 @@ class QuotationController extends Controller
             $quote->items()->saveMany($itemsToCreate);
 
             DB::commit();
-            $this->notifyBranch(
-                Auth::user()->branch_id, // Assuming current user's branch
+            $this->notifyAllStaff(
                 'New Quotation',
                 "Quotation #{$quoteNumber} created by ".Auth::user()->name.'. Status: Draft.',
                 route('quotations.index')
@@ -274,7 +268,6 @@ class QuotationController extends Controller
             $invoiceNumber = DocumentNumber::next('INV', 'invoices', 'invoice_number');
 
             $invoice = Invoice::create([
-                'branch_id' => $quotation->branch_id,
                 'user_id' => Auth::id(),
                 'customer_id' => $quotation->customer_id,
                 'quotation_id' => $quotation->id,
@@ -312,9 +305,8 @@ class QuotationController extends Controller
 
             DB::commit();
 
-            // 🟢 NOTIFY BRANCH (Deal Won!)
-            $this->notifyBranch(
-                $quotation->branch_id,
+            // Notify the team (deal won)
+            $this->notifyAllStaff(
                 'Deal Closed!',
                 "Quotation #{$quotation->quotation_number} accepted and converted to Invoice #{$invoice->invoice_number}.",
                 route('invoices.index') // Link to Invoices to see the new bill
@@ -334,9 +326,8 @@ class QuotationController extends Controller
     {
         if ($quotation->status === 'draft') {
             $quotation->update(['status' => 'sent']);
-            // 🟢 NOTIFY BRANCH
-            $this->notifyBranch(
-                $quotation->branch_id,
+            // Notify the team
+            $this->notifyAllStaff(
                 'Quotation Sent',
                 "Quotation #{$quotation->quotation_number} marked as sent to customer.",
                 route('quotations.index')
@@ -352,9 +343,8 @@ class QuotationController extends Controller
     {
         if (in_array($quotation->status, ['draft', 'sent'])) {
             $quotation->update(['status' => 'rejected']);
-            // 🟢 NOTIFY BRANCH (Deal Lost)
-            $this->notifyBranch(
-                $quotation->branch_id,
+            // Notify the team (deal lost)
+            $this->notifyAllStaff(
                 'Quotation Rejected',
                 "Quotation #{$quotation->quotation_number} was rejected by the customer.",
                 route('quotations.index')
@@ -439,7 +429,7 @@ class QuotationController extends Controller
      */
     public function exportPdf(Quotation $quotation)
     {
-        $quotation->load(['customer', 'branch', 'user', 'items.product']);
+        $quotation->load(['customer', 'user', 'items.product']);
         $pdf = Pdf::loadView('quotations.single-pdf', compact('quotation'))
             ->setPaper('a4', 'portrait');
 
@@ -453,7 +443,7 @@ class QuotationController extends Controller
     {
         $idArray = explode(',', $ids);
         $quotations = Quotation::whereIn('id', $idArray)
-            ->with(['customer', 'branch', 'user', 'items'])
+            ->with(['customer', 'user', 'items'])
             ->latest()
             ->get();
 
@@ -474,7 +464,7 @@ class QuotationController extends Controller
     {
         $idArray = explode(',', $ids);
         $quotations = Quotation::whereIn('id', $idArray)
-            ->with(['customer', 'branch', 'user'])
+            ->with(['customer', 'user'])
             ->withCount('items')
             ->latest()
             ->get();
@@ -483,7 +473,7 @@ class QuotationController extends Controller
             return back()->with('error', 'No quotations selected.');
         }
 
-        return Excel::download(new class($quotations) implements \Maatwebsite\Excel\Concerns\FromCollection, \Maatwebsite\Excel\Concerns\WithHeadings
+        return Excel::download(new class($quotations) implements FromCollection, WithHeadings
         {
             protected $quotations;
 
@@ -498,7 +488,6 @@ class QuotationController extends Controller
                     $q->id,
                     $q->quotation_number,
                     $q->customer->name,
-                    $q->branch->name,
                     $q->total_amount,
                     Str::upper($q->status),
                     $q->quotation_date->format('Y-m-d'),
@@ -509,7 +498,7 @@ class QuotationController extends Controller
 
             public function headings(): array
             {
-                return ['ID', 'Quote #', 'Customer', 'Branch', 'Total Amount', 'Status', 'Date', 'Valid Until', 'Created By'];
+                return ['ID', 'Quote #', 'Customer', 'Total Amount', 'Status', 'Date', 'Valid Until', 'Created By'];
             }
         }, 'quotations_register.xlsx');
     }

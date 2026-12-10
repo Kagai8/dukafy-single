@@ -53,7 +53,6 @@ interface StockAdjustmentRequest {
     is_requester: boolean;
 
     product: { id: number; name: string; sku: string };
-    branch: { id: number; name: string };
     requester: { name: string };
     approver: { name: string } | null;
     reason: { id: number; name: string };
@@ -62,20 +61,13 @@ interface StockAdjustmentRequest {
 interface TableAdjustmentRequest extends StockAdjustmentRequest {
     product_name: string;
     product_sku: string;
-    branch_name: string;
     movement_label: string;
     status_label: string;
     quantity_label: string;
     requested_short: string;
 }
 
-interface UserContext {
-    branch_id: number | null;
-    is_global_user: boolean;
-}
-
 interface StockAdjustmentRequestForm {
-    branch_id: string;
     product_id: string;
     adjustment_reason_id: string;
     quantity: number;
@@ -104,10 +96,9 @@ interface FilterProps {
 }
 
 type LookupData = {
-    branches: Array<{ id: number; name: string }>;
     products: Array<{ id: number; name: string; sku: string }>;
     adjustmentReasons: Array<{ id: number; name: string }>;
-    productStocksArray: Record<string, Record<string, number>>;
+    productStocksArray: Record<string, number>;
 };
 
 interface IndexProps {
@@ -162,23 +153,15 @@ export default function Index({
     filteredCount,
     lookupData,
 }: IndexProps) {
-    const { inventoryConfig, auth } = usePage<{
-        inventoryConfig?: { userContext: UserContext | null };
+    const { auth } = usePage<{
         auth?: { permissions?: string[] };
     }>().props;
-    const currentUserContext = inventoryConfig?.userContext || null;
     const permissions = auth?.permissions ?? [];
     const canApprove = hasPermission(permissions, [
         'approve-stock-adjustment-request',
     ]);
 
-    const defaultBranchId =
-        currentUserContext && !currentUserContext.is_global_user
-            ? String(currentUserContext.branch_id)
-            : '';
-
     const initialRequestData: StockAdjustmentRequestForm = {
-        branch_id: defaultBranchId,
         product_id: '',
         adjustment_reason_id: '',
         quantity: 0,
@@ -219,17 +202,12 @@ export default function Index({
         setData((previousData) => {
             const newData = { ...previousData, [key]: value };
 
-            if (key === 'branch_id' || key === 'product_id') {
-                const branchId =
-                    key === 'branch_id' ? value : newData.branch_id;
-                const productId =
-                    key === 'product_id' ? value : newData.product_id;
+            if (key === 'product_id') {
+                const productId = value;
 
-                if (branchId && productId) {
+                if (productId) {
                     const stock =
-                        lookupData.productStocksArray?.[productId]?.[
-                            branchId
-                        ] ?? 0;
+                        lookupData.productStocksArray?.[productId] ?? 0;
                     newData.current_stock_display = String(stock);
                 } else {
                     newData.current_stock_display = '---';
@@ -251,16 +229,12 @@ export default function Index({
         const productId = params.get('product_id');
         if (!productId) return;
 
-        const branchId = params.get('branch_id') || defaultBranchId;
-        const stock = branchId
-            ? (lookupData.productStocksArray?.[productId]?.[branchId] ?? 0)
-            : null;
+        const stock = lookupData.productStocksArray?.[productId] ?? null;
 
         setMode('create');
         setSelectedRequest(null);
         setData({
             ...initialRequestData,
-            branch_id: branchId,
             product_id: productId,
             current_stock_display: stock === null ? '---' : String(stock),
         });
@@ -274,7 +248,6 @@ export default function Index({
                 ...request,
                 product_name: request.product.name,
                 product_sku: request.product.sku,
-                branch_name: request.branch.name,
                 movement_label: movementOf(request.type),
                 status_label: STATUS_LABELS[request.status],
                 quantity_label: formatQty(request.quantity),
@@ -287,13 +260,11 @@ export default function Index({
         ? {
               ...selectedRequest,
               name: selectedRequest.product.name,
-              branch_id: String(selectedRequest.branch.id),
               product_id: String(selectedRequest.product.id),
               adjustment_reason_id: String(selectedRequest.reason.id),
               current_stock_display: String(
-                  lookupData.productStocksArray?.[selectedRequest.product.id]?.[
-                      selectedRequest.branch.id
-                  ] ?? 0,
+                  lookupData.productStocksArray?.[selectedRequest.product.id] ??
+                      0,
               ),
               requester_name: selectedRequest.requester?.name ?? '—',
               requested_at: formatDateTime(selectedRequest.requested_at),
@@ -317,7 +288,6 @@ export default function Index({
         setSelectedRequest(request);
         setData({
             ...initialRequestData,
-            branch_id: String(request.branch.id),
             product_id: String(request.product.id),
             adjustment_reason_id: String(request.reason.id),
             quantity: request.quantity,
@@ -332,7 +302,6 @@ export default function Index({
         setSelectedRequest(request);
         setData({
             ...initialRequestData,
-            branch_id: String(request.branch.id),
             product_id: String(request.product.id),
             adjustment_reason_id: String(request.reason.id),
             quantity:
@@ -356,12 +325,11 @@ export default function Index({
 
         if (
             !data.product_id ||
-            !data.branch_id ||
             !data.adjustment_reason_id ||
             Number(data.quantity) === 0
         ) {
             return toast.error(
-                'Pick a branch, product and reason, and enter a non-zero quantity.',
+                'Pick a product and reason, and enter a non-zero quantity.',
             );
         }
 
@@ -704,7 +672,7 @@ export default function Index({
               },
               approve: {
                   title: `Approve request #${confirmAction.request.id}?`,
-                  description: `${formatQty(confirmAction.request.quantity)} units of ${confirmAction.request.product.name} will move ${confirmAction.request.type === 'in' ? 'into' : 'out of'} ${confirmAction.request.branch.name}. This cannot be undone.`,
+                  description: `${formatQty(confirmAction.request.quantity)} units of ${confirmAction.request.product.name} will move ${confirmAction.request.type === 'in' ? 'into' : 'out of'} stock. This cannot be undone.`,
                   label: 'Approve and update stock',
                   tone: 'default' as const,
               },
@@ -731,7 +699,7 @@ export default function Index({
                 <ModuleToolbar
                     search={filtersForm.search}
                     onSearchChange={handleSearchChange}
-                    searchPlaceholder="Search product, branch, reason or status…"
+                    searchPlaceholder="Search product, reason or status…"
                     onClear={handleReset}
                     activeFilterCount={activeFilterCount}
                     onOpenFilters={() => setFilterDrawerOpen(true)}
@@ -778,7 +746,7 @@ export default function Index({
                                 }
                                 identityMeta={
                                     selectedRequest
-                                        ? `${selectedRequest.branch.name} · #${selectedRequest.id}`
+                                        ? `#${selectedRequest.id}`
                                         : undefined
                                 }
                                 viewRecord={viewRecord}
@@ -800,7 +768,6 @@ export default function Index({
                                     StockAdjustmentRequestFormConfig.entityLabel
                                 }
                                 extraData={{
-                                    branches: lookupData.branches,
                                     products: lookupData.products,
                                     adjustmentReasons:
                                         lookupData.adjustmentReasons,

@@ -81,7 +81,6 @@ class QuantityGuardTest extends QaTestCase
     {
         $this->actingAs($this->admin)
             ->post(route('stock-adjustment-requests.store'), [
-                'branch_id' => $this->warehouse->id,
                 'product_id' => $this->productA->id,
                 'adjustment_reason_id' => $this->reasonId('Damaged'),
                 'quantity' => 1.5,
@@ -99,7 +98,6 @@ class QuantityGuardTest extends QaTestCase
     {
         $this->actingAs($this->admin)
             ->post(route('stock-adjustment-requests.store'), [
-                'branch_id' => $this->warehouse->id,
                 'product_id' => $this->measuredProduct->id,
                 'adjustment_reason_id' => $this->reasonId('Damaged'),
                 'quantity' => 2.5,
@@ -116,7 +114,6 @@ class QuantityGuardTest extends QaTestCase
     {
         $this->actingAs($this->admin)
             ->post(route('stock-adjustment-requests.store'), [
-                'branch_id' => $this->warehouse->id,
                 'product_id' => $this->productA->id,
                 'adjustment_reason_id' => $this->reasonId('Damaged'),
                 'quantity' => 0,
@@ -125,7 +122,6 @@ class QuantityGuardTest extends QaTestCase
 
         $this->actingAs($this->admin)
             ->post(route('stock-adjustment-requests.store'), [
-                'branch_id' => $this->warehouse->id,
                 'product_id' => $this->productA->id,
                 'adjustment_reason_id' => $this->reasonId('Damaged'),
                 'quantity' => -5,

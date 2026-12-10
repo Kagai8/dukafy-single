@@ -2,32 +2,19 @@
 
 namespace Tests\Feature\Qa;
 
-use App\Models\Branch;
 use App\Models\PurchaseOrder;
-use App\Models\StockTransfer;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /**
- * QA: Phase 11.12 — date windows on the Inbound and Dispatch registers, and
- * the print-after-create handoff from the PO dialog.
+ * QA: Phase 11.12 — date windows on the Inbound register, and the
+ * print-after-create handoff from the PO dialog.
  */
 class WarehousePrintFilterTest extends QaTestCase
 {
-    protected function pack(Branch $branch): Branch
-    {
-        $branch->update([
-            'warehouse_pack' => 'standard',
-            'warehouse_features' => Branch::warehousePackFeatures('standard'),
-        ]);
-
-        return $branch->fresh();
-    }
-
     protected function po(array $attributes = []): PurchaseOrder
     {
         return PurchaseOrder::withoutGlobalScopes()->create(array_merge([
             'supplier_id' => $this->supplier->id,
-            'branch_id' => $this->warehouse->id,
             'user_id' => $this->admin->id,
             'requested_by_id' => $this->admin->id,
             'requested_at' => now(),
@@ -39,22 +26,8 @@ class WarehousePrintFilterTest extends QaTestCase
         ], $attributes));
     }
 
-    protected function transfer(array $attributes = []): StockTransfer
-    {
-        return StockTransfer::withoutGlobalScopes()->create(array_merge([
-            'source_branch_id' => $this->warehouse->id,
-            'destination_branch_id' => $this->branch->id,
-            'status' => 'sent',
-            'transfer_date' => now()->toDateString(),
-            'reference' => 'TR-FILTER-'.uniqid(),
-            'user_id' => $this->admin->id,
-        ], $attributes));
-    }
-
     public function test_inbound_tab_filters_orders_by_expected_delivery_window(): void
     {
-        $this->pack($this->warehouse);
-
         $early = $this->po([
             'order_date' => now()->subDays(30)->toDateString(),
             'expected_delivery_date' => now()->subDays(20)->toDateString(),
@@ -77,7 +50,7 @@ class WarehousePrintFilterTest extends QaTestCase
         $to = now()->addDays(5)->toDateString();
 
         $this->actingAs($this->admin)
-            ->get('/warehousing?tab=inbound&branch='.$this->warehouse->id."&date_from={$from}&date_to={$to}")
+            ->get("/warehousing?tab=inbound&date_from={$from}&date_to={$to}")
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('warehousing/index')
@@ -90,7 +63,7 @@ class WarehousePrintFilterTest extends QaTestCase
 
         // A malformed date is ignored rather than narrowing the register.
         $this->actingAs($this->admin)
-            ->get('/warehousing?tab=inbound&branch='.$this->warehouse->id.'&date_from=not-a-date')
+            ->get('/warehousing?tab=inbound&date_from=not-a-date')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('filters.date_from', null)
@@ -104,8 +77,6 @@ class WarehousePrintFilterTest extends QaTestCase
 
     public function test_inbound_defaults_to_the_current_month_with_registry_counts(): void
     {
-        $this->pack($this->warehouse);
-
         $thisMonth = $this->po(['status' => 'draft']);
         $lastMonth = $this->po([
             'order_date' => now()->subMonthsNoOverflow(1)->startOfMonth()->toDateString(),
@@ -113,7 +84,7 @@ class WarehousePrintFilterTest extends QaTestCase
         ]);
 
         $this->actingAs($this->admin)
-            ->get('/warehousing?tab=inbound&branch='.$this->warehouse->id)
+            ->get('/warehousing?tab=inbound')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('filters.sub', 'po')
@@ -130,48 +101,10 @@ class WarehousePrintFilterTest extends QaTestCase
         $this->assertNotNull($lastMonth);
     }
 
-    public function test_dispatch_tab_filters_by_delivery_window(): void
-    {
-        $this->pack($this->warehouse);
-
-        $queued = $this->transfer([
-            'status' => 'draft',
-            'transfer_date' => now()->toDateString(),
-            'delivery_time' => null,
-        ]);
-        $onTheRoad = $this->transfer([
-            'status' => 'sent',
-            'transfer_date' => now()->subDays(30)->toDateString(),
-            'delivery_time' => now()->toDateString(),
-        ]);
-        $this->transfer([
-            'status' => 'sent',
-            'transfer_date' => now()->subDays(40)->toDateString(),
-            'delivery_time' => now()->subDays(40)->toDateString(),
-        ]);
-
-        $today = now()->toDateString();
-
-        $this->actingAs($this->admin)
-            ->get('/warehousing?tab=dispatch&branch='.$this->warehouse->id."&date_from={$today}&date_to={$today}")
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->component('warehousing/index')
-                ->where('filters.date_from', $today)
-                ->where('dispatch.total', 2)
-                ->where('dispatch.data.0.id', $onTheRoad->id)
-                ->where('dispatch.data.1.id', $queued->id)
-                ->where('can.printTransfers', true)
-            );
-    }
-
     public function test_creating_from_inbound_can_hand_the_po_to_the_printer(): void
     {
-        $this->pack($this->warehouse);
-
         $payload = [
             'supplier_id' => $this->supplier->id,
-            'branch_id' => $this->warehouse->id,
             'order_date' => now()->toDateString(),
             'expected_delivery_date' => now()->addDays(2)->toDateString(),
             'from_inbound' => true,
@@ -182,14 +115,14 @@ class WarehousePrintFilterTest extends QaTestCase
 
         $this->actingAs($this->admin)
             ->post(route('purchase-orders.store'), $payload + ['print_after' => true])
-            ->assertRedirect('/warehousing?tab=inbound&branch='.$this->warehouse->id)
+            ->assertRedirect('/warehousing?tab=inbound')
             ->assertSessionHas('print_purchase_order');
 
         $created = PurchaseOrder::withoutGlobalScopes()->latest('id')->firstOrFail();
         $this->assertSame('draft', $created->status);
 
         $this->actingAs($this->admin)
-            ->get('/warehousing?tab=inbound&branch='.$this->warehouse->id)
+            ->get('/warehousing?tab=inbound')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('printPurchaseOrder', $created->id)
@@ -199,12 +132,9 @@ class WarehousePrintFilterTest extends QaTestCase
 
     public function test_creating_without_the_print_toggle_leaves_the_printer_alone(): void
     {
-        $this->pack($this->warehouse);
-
         $this->actingAs($this->admin)
             ->post(route('purchase-orders.store'), [
                 'supplier_id' => $this->supplier->id,
-                'branch_id' => $this->warehouse->id,
                 'order_date' => now()->toDateString(),
                 'from_inbound' => true,
                 'items' => [
@@ -214,7 +144,7 @@ class WarehousePrintFilterTest extends QaTestCase
             ->assertSessionMissing('print_purchase_order');
 
         $this->actingAs($this->admin)
-            ->get('/warehousing?tab=inbound&branch='.$this->warehouse->id)
+            ->get('/warehousing?tab=inbound')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('printPurchaseOrder', null)

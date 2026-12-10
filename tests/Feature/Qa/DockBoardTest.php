@@ -2,7 +2,6 @@
 
 namespace Tests\Feature\Qa;
 
-use App\Models\Branch;
 use App\Models\DockBooking;
 use App\Models\User;
 use App\Models\WarehouseDock;
@@ -15,20 +14,9 @@ use Inertia\Testing\AssertableInertia as Assert;
  */
 class DockBoardTest extends QaTestCase
 {
-    protected function pack(Branch $branch, string $pack = 'advanced'): Branch
-    {
-        $branch->update([
-            'warehouse_pack' => $pack,
-            'warehouse_features' => Branch::warehousePackFeatures($pack),
-        ]);
-
-        return $branch->fresh();
-    }
-
-    protected function dock(Branch $branch, string $name = 'Dock 1', int $capacity = 1): WarehouseDock
+    protected function dock(string $name = 'Dock 1', int $capacity = 1): WarehouseDock
     {
         return WarehouseDock::create([
-            'branch_id' => $branch->id,
             'name' => $name,
             'capacity' => $capacity,
         ]);
@@ -42,7 +30,6 @@ class DockBoardTest extends QaTestCase
         string $direction = 'inbound',
     ) {
         return $this->actingAs($this->admin)->post('/warehousing/docks/bookings', [
-            'branch_id' => $dock->branch_id,
             'warehouse_dock_id' => $dock->id,
             'direction' => $direction,
             'starts_at' => ($date ?? now()->toDateString()).' '.$from,
@@ -52,14 +39,13 @@ class DockBoardTest extends QaTestCase
 
     public function test_the_docks_tab_lists_the_registry_and_the_day(): void
     {
-        $this->pack($this->warehouse);
-        $dock = $this->dock($this->warehouse);
+        $dock = $this->dock();
 
         $this->actingAs($this->admin);
         $this->book($dock)->assertRedirect();
 
         $this->actingAs($this->admin)
-            ->get('/warehousing?tab=docks&branch='.$this->warehouse->id)
+            ->get('/warehousing?tab=docks')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('tab', 'docks')
@@ -83,40 +69,27 @@ class DockBoardTest extends QaTestCase
 
     public function test_the_docks_tab_only_shows_the_selected_day(): void
     {
-        $this->pack($this->warehouse);
-        $dock = $this->dock($this->warehouse);
+        $dock = $this->dock();
 
         $this->actingAs($this->admin);
         $this->book($dock, '09:00', '10:00', now()->addDay()->toDateString())->assertRedirect();
 
         $this->actingAs($this->admin)
-            ->get('/warehousing?tab=docks&branch='.$this->warehouse->id)
+            ->get('/warehousing?tab=docks')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page->has('dockBookings', 0));
 
         $this->actingAs($this->admin)
-            ->get('/warehousing?tab=docks&branch='.$this->warehouse->id.'&dock_date='.now()->addDay()->toDateString())
+            ->get('/warehousing?tab=docks&dock_date='.now()->addDay()->toDateString())
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page->has('dockBookings', 1));
     }
 
-    public function test_a_standard_pack_branch_has_no_docks_tab(): void
-    {
-        $this->pack($this->warehouse, 'standard');
-
-        $this->actingAs($this->admin)
-            ->get('/warehousing?tab=docks&branch='.$this->warehouse->id)
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page->where('tab', 'overview'));
-    }
-
     public function test_docks_can_be_added_edited_and_removed(): void
     {
-        $this->pack($this->warehouse);
         $this->actingAs($this->admin);
 
         $this->post('/warehousing/docks', [
-            'branch_id' => $this->warehouse->id,
             'name' => 'Dock 1',
             'capacity' => 2,
         ])->assertRedirect()->assertSessionHas('success');
@@ -126,7 +99,6 @@ class DockBoardTest extends QaTestCase
         $this->assertSame(2, $dock->capacity);
 
         $this->put('/warehousing/docks/'.$dock->id, [
-            'branch_id' => $this->warehouse->id,
             'name' => 'Dock One',
             'capacity' => 1,
             'is_active' => false,
@@ -144,14 +116,12 @@ class DockBoardTest extends QaTestCase
         $this->assertSame(0, WarehouseDock::count());
     }
 
-    public function test_dock_names_are_unique_inside_a_branch(): void
+    public function test_dock_names_are_unique_across_the_store(): void
     {
-        $this->pack($this->warehouse);
-        $this->dock($this->warehouse);
+        $this->dock();
 
         $this->actingAs($this->admin)
             ->post('/warehousing/docks', [
-                'branch_id' => $this->warehouse->id,
                 'name' => 'Dock 1',
             ])
             ->assertSessionHasErrors('name');
@@ -159,8 +129,7 @@ class DockBoardTest extends QaTestCase
 
     public function test_a_dock_with_booking_history_cannot_be_deleted(): void
     {
-        $this->pack($this->warehouse);
-        $dock = $this->dock($this->warehouse);
+        $dock = $this->dock();
 
         $this->actingAs($this->admin);
         $this->book($dock)->assertRedirect();
@@ -174,8 +143,7 @@ class DockBoardTest extends QaTestCase
 
     public function test_an_overlapping_booking_on_the_same_bay_is_rejected(): void
     {
-        $this->pack($this->warehouse);
-        $dock = $this->dock($this->warehouse);
+        $dock = $this->dock();
 
         $this->actingAs($this->admin);
         $this->book($dock, '09:00', '10:00')->assertRedirect();
@@ -188,15 +156,14 @@ class DockBoardTest extends QaTestCase
 
         // Touching windows and a different bay are both fine.
         $this->book($dock, '10:00', '11:00')->assertRedirect();
-        $this->book($this->dock($this->warehouse, 'Dock 2'), '09:30', '10:30')->assertRedirect();
+        $this->book($this->dock('Dock 2'), '09:30', '10:30')->assertRedirect();
 
         $this->assertSame(3, DockBooking::count());
     }
 
     public function test_a_bay_with_two_vehicle_capacity_accepts_two_overlapping_bookings(): void
     {
-        $this->pack($this->warehouse);
-        $dock = $this->dock($this->warehouse, 'Dock 1', 2);
+        $dock = $this->dock('Dock 1', 2);
 
         $this->actingAs($this->admin);
         $this->book($dock, '09:00', '10:00')->assertRedirect();
@@ -211,12 +178,10 @@ class DockBoardTest extends QaTestCase
 
     public function test_a_booking_must_end_after_it_starts(): void
     {
-        $this->pack($this->warehouse);
-        $dock = $this->dock($this->warehouse);
+        $dock = $this->dock();
 
         $this->actingAs($this->admin)
             ->post('/warehousing/docks/bookings', [
-                'branch_id' => $this->warehouse->id,
                 'warehouse_dock_id' => $dock->id,
                 'direction' => 'inbound',
                 'starts_at' => now()->toDateString().' 10:00',
@@ -229,13 +194,11 @@ class DockBoardTest extends QaTestCase
 
     public function test_inactive_docks_cannot_be_booked(): void
     {
-        $this->pack($this->warehouse);
-        $dock = $this->dock($this->warehouse);
+        $dock = $this->dock();
         $dock->update(['is_active' => false]);
 
         $this->actingAs($this->admin)
             ->post('/warehousing/docks/bookings', [
-                'branch_id' => $this->warehouse->id,
                 'warehouse_dock_id' => $dock->id,
                 'direction' => 'inbound',
                 'starts_at' => now()->toDateString().' 09:00',
@@ -246,8 +209,7 @@ class DockBoardTest extends QaTestCase
 
     public function test_a_booking_moves_from_booked_to_on_site_to_completed(): void
     {
-        $this->pack($this->warehouse);
-        $dock = $this->dock($this->warehouse);
+        $dock = $this->dock();
 
         $this->actingAs($this->admin);
         $this->book($dock)->assertRedirect();
@@ -279,8 +241,7 @@ class DockBoardTest extends QaTestCase
 
     public function test_cancelling_a_booking_frees_the_window(): void
     {
-        $this->pack($this->warehouse);
-        $dock = $this->dock($this->warehouse);
+        $dock = $this->dock();
 
         $this->actingAs($this->admin);
         $this->book($dock, '09:00', '10:00')->assertRedirect();
@@ -297,20 +258,17 @@ class DockBoardTest extends QaTestCase
 
     public function test_dock_actions_need_their_permissions(): void
     {
-        $this->pack($this->warehouse);
-        $dock = $this->dock($this->warehouse);
+        $dock = $this->dock();
 
         $clerk = User::create([
             'name' => 'QA Gate Clerk',
             'email' => 'qa.gate.clerk@example.test',
             'password' => Hash::make('password'),
-            'branch_id' => $this->warehouse->id,
         ]);
         $clerk->givePermissionTo(['access-warehousing', 'access-docks']);
 
         $this->actingAs($clerk)
             ->post('/warehousing/docks/bookings', [
-                'branch_id' => $this->warehouse->id,
                 'warehouse_dock_id' => $dock->id,
                 'direction' => 'inbound',
                 'starts_at' => now()->toDateString().' 09:00',
@@ -320,13 +278,12 @@ class DockBoardTest extends QaTestCase
 
         $this->actingAs($clerk)
             ->post('/warehousing/docks', [
-                'branch_id' => $this->warehouse->id,
                 'name' => 'Dock 9',
             ])
             ->assertForbidden();
 
         $this->actingAs($clerk)
-            ->get('/warehousing?tab=docks&branch='.$this->warehouse->id)
+            ->get('/warehousing?tab=docks')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('tab', 'docks')
@@ -337,19 +294,17 @@ class DockBoardTest extends QaTestCase
 
     public function test_a_booker_with_only_the_booking_permission_opens_the_docks_tab(): void
     {
-        $this->pack($this->warehouse);
-        $this->dock($this->warehouse);
+        $this->dock();
 
         $booker = User::create([
             'name' => 'QA Gate Booker',
             'email' => 'qa.gate.booker@example.test',
             'password' => Hash::make('password'),
-            'branch_id' => $this->warehouse->id,
         ]);
         $booker->givePermissionTo('book-dock-slots');
 
         $this->actingAs($booker)
-            ->get('/warehousing?tab=docks&branch='.$this->warehouse->id)
+            ->get('/warehousing?tab=docks')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('tab', 'docks')

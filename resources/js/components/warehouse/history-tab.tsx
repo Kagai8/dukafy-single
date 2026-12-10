@@ -53,13 +53,9 @@ const sourceFor = (row: StockMovementRow): string =>
     (row.movement === 'relocation' ? 'Bin move' : 'Manual entry');
 
 export function HistoryTab({
-    branchId,
-    branchName,
     stockHistory,
     stockMovements,
 }: {
-    branchId: number;
-    branchName: string;
     stockHistory: Paginated<StockMovementRow>;
     stockMovements: StockMovementOption[];
 }) {
@@ -82,7 +78,6 @@ export function HistoryTab({
             '/warehousing',
             {
                 tab: 'history',
-                branch: branchId,
                 search: (next.search ?? search).trim() || undefined,
                 movement: (next.movement ?? movement) || undefined,
                 date_from: (next.dateFrom ?? dateFrom) || undefined,
@@ -112,10 +107,10 @@ export function HistoryTab({
                     <div>
                         <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
                             <ScrollText className="h-4 w-4 text-primary" />
-                            Stock history in {branchName}
+                            Stock history
                         </h2>
                         <p className="mt-0.5 text-[11.5px] text-muted-foreground">
-                            Every ledger movement — receipts, sales, transfers,
+                            Every ledger movement — receipts, sales,
                             adjustments, bin moves, voids and refunds.
                         </p>
                     </div>

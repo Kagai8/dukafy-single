@@ -79,14 +79,13 @@ class ItemCapabilitiesTest extends QaTestCase
             'name' => 'QA Brake Labour',
             'item_type' => 'service',
             'service_cost' => 200,
-            'opening_branch_id' => $this->warehouse->id,
             'opening_quantity' => 5,
             'opening_ack' => 1,
         ]);
 
         $this->assertSame(Product::TYPE_SERVICE, $service->item_type);
         $this->assertEquals(200, (float) $service->service_cost);
-        $this->assertSame(0, $this->qty($service, $this->warehouse), 'A service must not take opening stock.');
+        $this->assertSame(0, $this->qty($service), 'A service must not take opening stock.');
         $this->assertSame(
             0,
             Stock::withoutGlobalScopes()->where('product_id', $service->id)->count(),
@@ -98,7 +97,7 @@ class ItemCapabilitiesTest extends QaTestCase
 
         $this->assertSame('completed', $sale->status);
         $this->assertEquals(200, $this->unitCostFor($sale, $service->id), 'Service cost is the profit basis.');
-        $this->assertSame(0, $this->qty($service, $this->warehouse));
+        $this->assertSame(0, $this->qty($service));
         $this->assertSame(
             0,
             StockAdjustment::where('product_id', $service->id)->count(),
@@ -121,16 +120,16 @@ class ItemCapabilitiesTest extends QaTestCase
         $this->assertTrue($recipe->has_bom);
         $this->assertCount(2, $recipe->fresh()->components);
 
-        $aBefore = $this->qty($this->productA, $this->warehouse);
-        $bBefore = $this->qty($this->productB, $this->warehouse);
+        $aBefore = $this->qty($this->productA);
+        $bBefore = $this->qty($this->productB);
 
         $sale = $this->sell([
             ['id' => $recipe->id, 'qty' => 3, 'price' => 1000, 'priceType' => 'retail'],
         ], 3000);
 
-        $this->assertSame($aBefore - 6, $this->qty($this->productA, $this->warehouse));
-        $this->assertSame($bBefore - 3, $this->qty($this->productB, $this->warehouse));
-        $this->assertSame(0, $this->qty($recipe, $this->warehouse), 'The recipe parent itself is never stocked.');
+        $this->assertSame($aBefore - 6, $this->qty($this->productA));
+        $this->assertSame($bBefore - 3, $this->qty($this->productB));
+        $this->assertSame(0, $this->qty($recipe), 'The recipe parent itself is never stocked.');
 
         // 2 x 60 + 1 x 150 = 270 per recipe line.
         $this->assertEquals(270, $this->unitCostFor($sale, $recipe->id));
@@ -163,12 +162,11 @@ class ItemCapabilitiesTest extends QaTestCase
             ['id' => $recipe->id, 'qty' => 2, 'price' => 800, 'priceType' => 'retail'],
         ], 1600);
 
-        $aAfterSale = $this->qty($this->productA, $this->warehouse);
-        $bAfterSale = $this->qty($this->productB, $this->warehouse);
+        $aAfterSale = $this->qty($this->productA);
+        $bAfterSale = $this->qty($this->productB);
         $item = $sale->items()->firstOrFail();
 
         $this->actingAs($this->admin)->post(route('returns.store'), [
-            'branch_id' => $sale->branch_id,
             'source_type' => 'pos',
             'source_id' => $sale->id,
             'settlement' => 'refund',
@@ -183,8 +181,8 @@ class ItemCapabilitiesTest extends QaTestCase
             ],
         ])->assertSessionHas('success');
 
-        $this->assertSame($aAfterSale + 2, $this->qty($this->productA, $this->warehouse));
-        $this->assertSame($bAfterSale + 1, $this->qty($this->productB, $this->warehouse));
+        $this->assertSame($aAfterSale + 2, $this->qty($this->productA));
+        $this->assertSame($bAfterSale + 1, $this->qty($this->productB));
     }
 
     public function test_recipe_rejects_serial_tracking_and_requires_components(): void
@@ -221,13 +219,12 @@ class ItemCapabilitiesTest extends QaTestCase
             'tracks_serial' => 1,
             'warranty_type' => 'store',
             'warranty_months' => 12,
-            'opening_branch_id' => $this->warehouse->id,
             'opening_quantity' => 10,
             'opening_serials' => array_map(fn ($i) => 'IMEI-QA-'.str_pad((string) $i, 4, '0', STR_PAD_LEFT), range(1, 10)),
             'opening_ack' => 1,
         ]);
 
-        $before = $this->qty($device, $this->warehouse);
+        $before = $this->qty($device);
         $this->assertSame(10, $before);
         $this->assertSame(10, StockSerial::where('product_id', $device->id)->where('status', StockSerial::STATUS_IN_STOCK)->count());
 
@@ -240,7 +237,7 @@ class ItemCapabilitiesTest extends QaTestCase
             'payments' => [['amount' => 60000, 'method' => 'cash']],
         ])->assertSessionHasErrors('cart.0.serials');
 
-        $this->assertSame($before, $this->qty($device, $this->warehouse), 'A rejected sale must not move stock.');
+        $this->assertSame($before, $this->qty($device), 'A rejected sale must not move stock.');
 
         $sale = $this->sell([
             [
@@ -252,7 +249,7 @@ class ItemCapabilitiesTest extends QaTestCase
             ],
         ], 60000);
 
-        $this->assertSame($before - 2, $this->qty($device, $this->warehouse));
+        $this->assertSame($before - 2, $this->qty($device));
         $this->assertSame(
             2,
             StockSerial::where('product_id', $device->id)

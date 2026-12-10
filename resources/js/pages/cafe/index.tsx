@@ -111,7 +111,6 @@ interface VariancePayload {
 interface PrepPayload {
     dish: { id: number; name: string };
     portions: number;
-    branch_name: string | null;
     food_cost_per_portion: number;
     lines: Array<{
         product_id: number;
@@ -145,8 +144,6 @@ interface IngredientRow {
 }
 
 interface IngredientStockPayload {
-    branch_id: number | null;
-    branches: Array<{ id: number; name: string }>;
     summary: {
         items: number;
         value: number;
@@ -317,7 +314,6 @@ export default function CafeIndex({
     lookupData: {
         categories: Array<{ id: number; name: string }>;
         units: Array<{ id: number; name: string; code?: string }>;
-        branches: Array<{ id: number; name: string }>;
     };
     recipeOptions: Array<{
         id: number;
@@ -354,7 +350,6 @@ export default function CafeIndex({
 
     const [prepDish, setPrepDish] = useState<DishRow | null>(null);
     const [portions, setPortions] = useState('1');
-    const [prepBranch, setPrepBranch] = useState('');
     const [prep, setPrep] = useState<PrepPayload | null>(null);
     const [prepLoading, setPrepLoading] = useState(false);
 
@@ -366,7 +361,6 @@ export default function CafeIndex({
     const [varianceTo, setVarianceTo] = useState(
         new Date().toISOString().slice(0, 10),
     );
-    const [varianceBranch, setVarianceBranch] = useState('');
     const [variance, setVariance] = useState<VariancePayload | null>(null);
     const [varianceLoading, setVarianceLoading] = useState(false);
 
@@ -374,7 +368,6 @@ export default function CafeIndex({
         null,
     );
     const [ingredientLoading, setIngredientLoading] = useState(false);
-    const [ingredientBranch, setIngredientBranch] = useState('');
     const [ingredientSearch, setIngredientSearch] = useState('');
     const [ingredientQuery, setIngredientQuery] = useState('');
 
@@ -384,9 +377,6 @@ export default function CafeIndex({
         unit_id: '',
         buying_price: 0,
         reorder_level: 0,
-        opening_branch_id: lookupData.branches[0]
-            ? String(lookupData.branches[0].id)
-            : '',
         opening_quantity: 0,
         opening_ack: false,
     });
@@ -477,29 +467,25 @@ export default function CafeIndex({
         });
     };
 
-    const loadPrep = useCallback(
-        async (dishId: number, count: string, branch: string) => {
-            setPrepLoading(true);
-            try {
-                const params: Record<string, string> = {
-                    product_id: String(dishId),
-                    portions: count || '1',
-                };
-                if (branch) params.branch_id = branch;
-                const response = await fetch(route('cafe.prep', params), {
-                    headers: { Accept: 'application/json' },
-                    credentials: 'same-origin',
-                });
-                if (!response.ok) throw new Error('Request failed');
-                setPrep((await response.json()) as PrepPayload);
-            } catch {
-                setPrep(null);
-            } finally {
-                setPrepLoading(false);
-            }
-        },
-        [],
-    );
+    const loadPrep = useCallback(async (dishId: number, count: string) => {
+        setPrepLoading(true);
+        try {
+            const params: Record<string, string> = {
+                product_id: String(dishId),
+                portions: count || '1',
+            };
+            const response = await fetch(route('cafe.prep', params), {
+                headers: { Accept: 'application/json' },
+                credentials: 'same-origin',
+            });
+            if (!response.ok) throw new Error('Request failed');
+            setPrep((await response.json()) as PrepPayload);
+        } catch {
+            setPrep(null);
+        } finally {
+            setPrepLoading(false);
+        }
+    }, []);
 
     const loadVariance = useCallback(async () => {
         setVarianceLoading(true);
@@ -508,7 +494,6 @@ export default function CafeIndex({
                 from: varianceFrom,
                 to: varianceTo,
             };
-            if (varianceBranch) params.branch_id = varianceBranch;
             const response = await fetch(route('cafe.variance', params), {
                 headers: { Accept: 'application/json' },
                 credentials: 'same-origin',
@@ -520,23 +505,20 @@ export default function CafeIndex({
         } finally {
             setVarianceLoading(false);
         }
-    }, [varianceFrom, varianceTo, varianceBranch]);
+    }, [varianceFrom, varianceTo]);
 
     useEffect(() => {
         if (tab === 'variance') void loadVariance();
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [tab]);
+    }, [tab, loadVariance]);
 
     useEffect(() => {
-        if (prepDish) void loadPrep(prepDish.id, portions, prepBranch);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [prepDish, portions, prepBranch]);
+        if (prepDish) void loadPrep(prepDish.id, portions);
+    }, [prepDish, portions, loadPrep]);
 
     const loadIngredientStock = useCallback(async () => {
         setIngredientLoading(true);
         try {
             const params: Record<string, string> = {};
-            if (ingredientBranch) params.branch_id = ingredientBranch;
             if (ingredientQuery) params.search = ingredientQuery;
             const response = await fetch(route('cafe.ingredients', params), {
                 headers: { Accept: 'application/json' },
@@ -549,11 +531,10 @@ export default function CafeIndex({
         } finally {
             setIngredientLoading(false);
         }
-    }, [ingredientBranch, ingredientQuery]);
+    }, [ingredientQuery]);
 
     useEffect(() => {
         if (tab === 'stock') void loadIngredientStock();
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [tab, loadIngredientStock]);
 
     const submitIngredient = (event: React.FormEvent) => {
@@ -986,54 +967,6 @@ export default function CafeIndex({
 
                                 <div className="grid gap-1">
                                     <label className="text-[11px] font-medium text-muted-foreground">
-                                        Branch
-                                    </label>
-                                    <Select
-                                        value={
-                                            ingredientForm.data
-                                                .opening_branch_id || 'none'
-                                        }
-                                        onValueChange={(value) =>
-                                            ingredientForm.setData(
-                                                'opening_branch_id',
-                                                value === 'none' ? '' : value,
-                                            )
-                                        }
-                                    >
-                                        <SelectTrigger className="h-9">
-                                            <SelectValue placeholder="Choose" />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value="none">
-                                                Choose a branch
-                                            </SelectItem>
-                                            {lookupData.branches.map(
-                                                (branch) => (
-                                                    <SelectItem
-                                                        key={branch.id}
-                                                        value={String(
-                                                            branch.id,
-                                                        )}
-                                                    >
-                                                        {branch.name}
-                                                    </SelectItem>
-                                                ),
-                                            )}
-                                        </SelectContent>
-                                    </Select>
-                                    {ingredientForm.errors
-                                        .opening_branch_id && (
-                                        <p className="text-[11px] text-destructive">
-                                            {
-                                                ingredientForm.errors
-                                                    .opening_branch_id
-                                            }
-                                        </p>
-                                    )}
-                                </div>
-
-                                <div className="grid gap-1">
-                                    <label className="text-[11px] font-medium text-muted-foreground">
                                         Opening quantity
                                     </label>
                                     <Input
@@ -1126,8 +1059,8 @@ export default function CafeIndex({
                                     ledger exactly like the product wizard.
                                 </li>
                                 <li>
-                                    Later deliveries, counts and transfers use
-                                    the normal inventory screens.
+                                    Later deliveries and counts use the normal
+                                    inventory screens.
                                 </li>
                                 <li>
                                     Dishes pick it up automatically in the BOM
@@ -1178,39 +1111,6 @@ export default function CafeIndex({
                                         className="h-9 pl-9"
                                     />
                                 </div>
-                            </div>
-                            <div className="grid gap-1">
-                                <label className="text-[11px] font-medium text-muted-foreground">
-                                    Branch
-                                </label>
-                                <Select
-                                    value={ingredientBranch || 'all'}
-                                    onValueChange={(value) =>
-                                        setIngredientBranch(
-                                            value === 'all' ? '' : value,
-                                        )
-                                    }
-                                >
-                                    <SelectTrigger className="h-9 w-full sm:w-52">
-                                        <SelectValue placeholder="All branches" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="all">
-                                            All branches
-                                        </SelectItem>
-                                        {(
-                                            ingredient?.branches ??
-                                            lookupData.branches
-                                        ).map((branch) => (
-                                            <SelectItem
-                                                key={branch.id}
-                                                value={String(branch.id)}
-                                            >
-                                                {branch.name}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
                             </div>
                             <div className="flex gap-2">
                                 <Button
@@ -1293,8 +1193,7 @@ export default function CafeIndex({
                                     </h3>
                                     <p className="text-[11px] text-muted-foreground">
                                         On-hand figures come from the same stock
-                                        ledger used by purchases, transfers and
-                                        counts.
+                                        ledger used by purchases and counts.
                                     </p>
                                 </div>
                                 {ingredientLoading ? (
@@ -1418,36 +1317,6 @@ export default function CafeIndex({
                                     }
                                     className="h-9 w-full sm:w-40"
                                 />
-                            </div>
-                            <div className="grid gap-1">
-                                <label className="text-[11px] font-medium text-muted-foreground">
-                                    Branch
-                                </label>
-                                <Select
-                                    value={varianceBranch || 'all'}
-                                    onValueChange={(value) =>
-                                        setVarianceBranch(
-                                            value === 'all' ? '' : value,
-                                        )
-                                    }
-                                >
-                                    <SelectTrigger className="h-9 w-full sm:w-48">
-                                        <SelectValue placeholder="All branches" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="all">
-                                            All branches
-                                        </SelectItem>
-                                        {lookupData.branches.map((branch) => (
-                                            <SelectItem
-                                                key={branch.id}
-                                                value={String(branch.id)}
-                                            >
-                                                {branch.name}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
                             </div>
                             <Button
                                 className="h-9"
@@ -1636,7 +1505,7 @@ export default function CafeIndex({
                     </DialogTitle>
                     <DialogDescription>
                         Scale the bill of materials by expected portions and
-                        compare it with what the branch has on hand.
+                        compare it with what the store has on hand.
                     </DialogDescription>
 
                     <div className="mt-4 grid gap-2 sm:grid-cols-3">
@@ -1654,34 +1523,6 @@ export default function CafeIndex({
                                 }
                                 className="h-9"
                             />
-                        </div>
-                        <div className="grid gap-1 sm:col-span-2">
-                            <label className="text-[11px] font-medium text-muted-foreground">
-                                Branch
-                            </label>
-                            <Select
-                                value={prepBranch || 'auto'}
-                                onValueChange={(value) =>
-                                    setPrepBranch(value === 'auto' ? '' : value)
-                                }
-                            >
-                                <SelectTrigger className="h-9">
-                                    <SelectValue placeholder="Stock-holding branch" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="auto">
-                                        Default stock branch
-                                    </SelectItem>
-                                    {lookupData.branches.map((branch) => (
-                                        <SelectItem
-                                            key={branch.id}
-                                            value={String(branch.id)}
-                                        >
-                                            {branch.name}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
                         </div>
                     </div>
 
@@ -1701,14 +1542,6 @@ export default function CafeIndex({
                                     Plate cost KSh{' '}
                                     {formatMoney(prep.food_cost_per_portion)}
                                 </Badge>
-                                {prep.branch_name && (
-                                    <Badge
-                                        variant="secondary"
-                                        className="border-0"
-                                    >
-                                        {prep.branch_name}
-                                    </Badge>
-                                )}
                             </div>
 
                             <div className="overflow-x-auto rounded-xl border border-border">

@@ -36,10 +36,6 @@
     <div class="section-title">Access Scope</div>
     <table class="info-table">
         <tr>
-            <th>All Branch Access</th>
-            <td>{{ ($role->all_branch_access ?? false) ? 'Yes — unrestricted across branches' : 'No — restricted to assigned branch' }}</td>
-        </tr>
-        <tr>
             <th>Assigned Users</th>
             <td>{{ $userCount !== null ? number_format($userCount) : '—' }}</td>
         </tr>

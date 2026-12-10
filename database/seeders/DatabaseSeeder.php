@@ -2,10 +2,8 @@
 
 namespace Database\Seeders;
 
-use App\Models\User;
 // use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
-use Illuminate\Support\Facades\Hash;
 
 class DatabaseSeeder extends Seeder
 {
@@ -33,15 +31,11 @@ class DatabaseSeeder extends Seeder
         $this->call([
             UnitSeeder::class,
         ]);
-        // User::factory(10)->create();
 
-        User::firstOrCreate(
-            ['email' => 'test@example.com'],
-            [
-                'name' => 'Test User',
-                'password' => Hash::make('password'),
-                'email_verified_at' => now(),
-            ]
-        );
+        // 5. Practice data for field trials (staff accounts, catalogue,
+        // customers, invoices and purchase orders). Idempotent.
+        $this->call([
+            DemoDataSeeder::class,
+        ]);
     }
 }

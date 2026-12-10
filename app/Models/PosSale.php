@@ -3,7 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\LogsActivity;
-use App\Models\Scopes\BranchScope;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\Relations\MorphOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 
 /**
@@ -19,7 +20,6 @@ use Illuminate\Support\Facades\Auth;
  * QA-GENERATED: generated from the live schema. Re-run the generator after a migration.
  *
  * @property int $id
- * @property int $branch_id
  * @property int $user_id
  * @property int $customer_id
  * @property int $pos_session_id
@@ -31,16 +31,16 @@ use Illuminate\Support\Facades\Auth;
  * @property float $change_amount
  * @property string $status
  * @property string|null $notes
- * @property \Illuminate\Support\Carbon|null $created_at
- * @property \Illuminate\Support\Carbon|null $updated_at
- * @property \Illuminate\Support\Carbon|null $deleted_at
- * @property-read \App\Models\Customer|null $customer
- * @property-read \App\Models\PaymentToCustomer|null $changeTransaction
- * @property-read \App\Models\PosSession|null $session
- * @property-read \App\Models\Sale|null $sale
- * @property-read \App\Models\User|null $user
- * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\Payment> $payments
- * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\PosSaleItem> $items
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
+ * @property Carbon|null $deleted_at
+ * @property-read Customer|null $customer
+ * @property-read PaymentToCustomer|null $changeTransaction
+ * @property-read PosSession|null $session
+ * @property-read Sale|null $sale
+ * @property-read User|null $user
+ * @property-read Collection<int, Payment> $payments
+ * @property-read Collection<int, PosSaleItem> $items
  *
  * @method static \Illuminate\Database\Eloquent\Builder<static> newModelQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static> newQuery()
@@ -58,7 +58,7 @@ class PosSale extends Model
     use SoftDeletes;
 
     protected $fillable = [
-        'branch_id', 'user_id', 'customer_id', 'pos_session_id',
+        'user_id', 'customer_id', 'pos_session_id',
         'receipt_number',
         'total_amount', 'tax_amount', 'discount_amount',
         'tendered_amount', 'change_amount',
@@ -76,11 +76,8 @@ class PosSale extends Model
 
     protected static function booted()
     {
-        static::addGlobalScope(new BranchScope);
-
         static::creating(function ($model) {
             if (Auth::check()) {
-                $model->branch_id = Auth::user()->branch_id;
                 // User ID is passed manually usually, but fallback here
                 if (! $model->user_id) {
                     $model->user_id = Auth::id();
@@ -92,7 +89,7 @@ class PosSale extends Model
     // --- Relationships ---
 
     /**
-     * @return HasMany<\App\Models\PosSaleItem, $this>
+     * @return HasMany<PosSaleItem, $this>
      */
     public function items(): HasMany
     {
@@ -100,7 +97,7 @@ class PosSale extends Model
     }
 
     /**
-     * @return BelongsTo<\App\Models\User, $this>
+     * @return BelongsTo<User, $this>
      */
     public function user(): BelongsTo
     {
@@ -108,7 +105,7 @@ class PosSale extends Model
     }
 
     /**
-     * @return BelongsTo<\App\Models\Customer, $this>
+     * @return BelongsTo<Customer, $this>
      */
     public function customer(): BelongsTo
     {
@@ -118,7 +115,7 @@ class PosSale extends Model
     // 2. LINK TO SESSION (BelongsTo)
     // Essential for Z-Report (Shift Closing)
     /**
-     * @return BelongsTo<\App\Models\PosSession, $this>
+     * @return BelongsTo<PosSession, $this>
      */
     public function session(): BelongsTo
     {
@@ -128,7 +125,7 @@ class PosSale extends Model
     // 3. LINK TO LEDGER (MorphOne)
     // This pushes the sale to the Master "Sales" table for reporting
     /**
-     * @return MorphOne<\App\Models\Sale, $this>
+     * @return MorphOne<Sale, $this>
      */
     public function sale(): MorphOne
     {
@@ -138,7 +135,7 @@ class PosSale extends Model
     // 4. LINK TO PAYMENTS IN (MorphMany)
     // Tracks Cash/Mpesa coming IN. Allows split payments.
     /**
-     * @return MorphMany<\App\Models\Payment, $this>
+     * @return MorphMany<Payment, $this>
      */
     public function payments(): MorphMany
     {
@@ -149,7 +146,7 @@ class PosSale extends Model
     // Tracks money going OUT (Change).
     // We use the new column 'pos_sale_id' we just added.
     /**
-     * @return HasOne<\App\Models\PaymentToCustomer, $this>
+     * @return HasOne<PaymentToCustomer, $this>
      */
     public function changeTransaction(): HasOne
     {

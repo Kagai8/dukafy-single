@@ -2,7 +2,6 @@
 
 namespace Tests\Feature\Qa;
 
-use App\Models\Branch;
 use App\Models\Invoice;
 use App\Models\PosSale;
 use App\Models\User;
@@ -10,17 +9,16 @@ use Illuminate\Support\Facades\Hash;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /**
- * QA: branch abilities gate the selling, receiving and stock-holding screens (Phase 7).
+ * QA: module permissions gate the selling, purchasing and adjustment screens.
  */
 class AbilityGatesTest extends QaTestCase
 {
-    protected function clerk(Branch $branch, array $permissions): User
+    protected function clerk(array $permissions = []): User
     {
         $user = User::create([
             'name' => 'QA Clerk',
             'email' => 'qa.clerk@example.test',
             'password' => Hash::make('password'),
-            'branch_id' => $branch->id,
         ]);
 
         foreach ($permissions as $permission) {
@@ -30,54 +28,37 @@ class AbilityGatesTest extends QaTestCase
         return $user->fresh();
     }
 
-    protected function silentBranch(string $name, string $code, string $type): Branch
+    public function test_pos_requires_the_pos_permission(): void
     {
-        return Branch::create([
-            'name' => $name,
-            'code' => $code,
-            'type' => $type,
-            'address' => 'QA',
-            'receives_supplier_deliveries' => false,
-            'sells_to_customers' => false,
-            'holds_stock' => false,
-        ]);
-    }
-
-    public function test_pos_is_blocked_for_a_branch_that_cannot_sell(): void
-    {
-        $office = $this->silentBranch('QA Office', 'BR-9101', 'office');
-        $clerk = $this->clerk($office, ['access-pos']);
+        $clerk = $this->clerk();
 
         $this->actingAs($clerk)->get('/pos')->assertForbidden();
 
         $this->actingAs($clerk)
             ->post('/pos', [])
-            ->assertSessionHas('error');
+            ->assertForbidden();
 
         $this->assertSame(0, PosSale::count());
     }
 
-    public function test_quotation_store_is_blocked_for_a_branch_that_cannot_sell(): void
+    public function test_quotation_store_requires_the_quotations_permission(): void
     {
-        $office = $this->silentBranch('QA Office', 'BR-9101', 'office');
-        $clerk = $this->clerk($office, ['access-quotations']);
+        $clerk = $this->clerk();
 
         $this->actingAs($clerk)
             ->post('/quotations', [])
-            ->assertSessionHas('error');
+            ->assertForbidden();
     }
 
-    public function test_invoice_store_and_post_are_blocked_for_a_branch_that_cannot_sell(): void
+    public function test_invoice_store_and_post_require_the_invoices_permission(): void
     {
-        $office = $this->silentBranch('QA Office', 'BR-9101', 'office');
-        $clerk = $this->clerk($office, ['access-invoices']);
+        $clerk = $this->clerk();
 
         $this->actingAs($clerk)
             ->post('/invoices', [])
-            ->assertSessionHas('error');
+            ->assertForbidden();
 
         $invoice = Invoice::create([
-            'branch_id' => $office->id,
             'user_id' => $this->admin->id,
             'customer_id' => $this->customer->id,
             'invoice_number' => 'INV-QA-000001',
@@ -95,77 +76,42 @@ class AbilityGatesTest extends QaTestCase
 
         $this->actingAs($clerk)
             ->post("/invoices/{$invoice->id}/post")
-            ->assertSessionHas('error');
+            ->assertForbidden();
 
         $this->assertSame('draft', $invoice->fresh()->status);
     }
 
-    public function test_purchase_orders_only_offer_and_accept_receiving_branches(): void
+    public function test_purchase_order_screen_offers_suppliers_and_buyable_products(): void
     {
-        $office = $this->silentBranch('QA Office', 'BR-9101', 'office');
-
         $this->actingAs($this->admin)
             ->get('/purchase-orders/create')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('purchase-orders/create')
-                ->where('lookupData.branches', fn ($branches) => collect($branches)
+                ->where('lookupData.suppliers', fn ($suppliers) => collect($suppliers)
                     ->pluck('id')
-                    ->contains($this->warehouse->id)
-                    && ! collect($branches)->pluck('id')->contains($office->id)
-                )
-            );
-
-        $this->actingAs($this->admin)
-            ->post('/purchase-orders', [
-                'supplier_id' => $this->supplier->id,
-                'branch_id' => $office->id,
-                'order_date' => now()->toDateString(),
-                'items' => [
-                    ['product_id' => $this->productA->id, 'quantity' => 1, 'cost' => 10],
-                ],
-            ])
-            ->assertSessionHasErrors('branch_id');
-    }
-
-    public function test_stock_transfers_only_accept_branches_that_hold_stock(): void
-    {
-        $office = $this->silentBranch('QA Office', 'BR-9101', 'office');
-
-        $this->actingAs($this->admin)
-            ->post('/stock-transfers', [
-                'source_branch_id' => $this->warehouse->id,
-                'destination_branch_id' => $office->id,
-                'transfer_date' => now()->toDateString(),
-                'items' => [
-                    ['product_id' => $this->productA->id, 'quantity' => 1],
-                ],
-            ])
-            ->assertSessionHasErrors('destination_branch_id');
-
-        $this->actingAs($this->admin)
-            ->get('/stock-transfers')
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->component('stocktransfers/index')
-                ->where('lookupData.branches', fn ($branches) => ! collect($branches)
+                    ->contains($this->supplier->id))
+                ->where('lookupData.products', fn ($products) => collect($products)
                     ->pluck('id')
-                    ->contains($office->id)
-                )
+                    ->contains($this->productA->id))
             );
     }
 
-    public function test_adjustment_requests_only_accept_branches_that_hold_stock(): void
+    public function test_adjustment_requests_validate_the_reason_and_product(): void
     {
-        $office = $this->silentBranch('QA Office', 'BR-9101', 'office');
+        $this->actingAs($this->admin)
+            ->post('/stock-adjustment-requests', [
+                'product_id' => $this->productA->id,
+                'quantity' => 1,
+            ])
+            ->assertSessionHasErrors('adjustment_reason_id');
 
         $this->actingAs($this->admin)
             ->post('/stock-adjustment-requests', [
-                'branch_id' => $office->id,
-                'product_id' => $this->productA->id,
+                'product_id' => 999999,
                 'adjustment_reason_id' => $this->reasonId('Damage'),
                 'quantity' => 1,
             ])
-            ->assertSessionHasErrors('branch_id');
+            ->assertSessionHasErrors('product_id');
     }
 }

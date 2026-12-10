@@ -1,7 +1,6 @@
 <x-pdf-layout
     doc-title="Statement of Account"
     :doc-ref="'STMT-' . $customer->id . '-' . now()->timestamp"
-    :branch="$branch"
     footer-note="Thank you for your business!">
     <x-slot:styles>
         /* CUSTOMER BOX */
@@ -75,7 +74,6 @@
                 </td>
                 <td>
                     {{ ucfirst(class_basename($debt->source_type)) }} #{{ $debt->source_id }}
-                    <div class="source-note">Branch: {{ $debt->branch->name ?? $branch->name }}</div>
                 </td>
                 <td>
                     {{ $debt->due_date ? \Carbon\Carbon::parse($debt->due_date)->format('d/m/y') : '-' }}
@@ -128,7 +126,7 @@
     @php
         $billing = config('billing', []);
         $payableTo = $billing['payable_to']
-            ?: (\App\Models\CompanySetting::active()?->name ?? optional($branch)->name ?? '—');
+            ?: (\App\Models\CompanySetting::active()?->name ?? '—');
         $bankLines = array_filter([
             'Bank' => $billing['bank_name'] ?? null,
             'Acc Name' => $billing['bank_account_name'] ?? null,

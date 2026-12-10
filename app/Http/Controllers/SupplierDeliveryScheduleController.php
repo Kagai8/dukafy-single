@@ -18,13 +18,11 @@ class SupplierDeliveryScheduleController extends Controller
     public function store(Request $request)
     {
         $data = $this->validated($request);
-        $this->assertBranchInScope($request, (int) $data['branch_id']);
 
         DB::beginTransaction();
 
         try {
             $schedule = SupplierDeliverySchedule::create([
-                'branch_id' => $data['branch_id'],
                 'supplier_id' => $data['supplier_id'],
                 'cadence_type' => $data['cadence_type'],
                 'interval_days' => $data['cadence_type'] === SupplierDeliverySchedule::CADENCE_INTERVAL
@@ -52,13 +50,11 @@ class SupplierDeliveryScheduleController extends Controller
     public function update(Request $request, SupplierDeliverySchedule $schedule)
     {
         $data = $this->validated($request);
-        $this->assertBranchInScope($request, (int) $data['branch_id']);
 
         DB::beginTransaction();
 
         try {
             $schedule->update([
-                'branch_id' => $data['branch_id'],
                 'supplier_id' => $data['supplier_id'],
                 'cadence_type' => $data['cadence_type'],
                 'interval_days' => $data['cadence_type'] === SupplierDeliverySchedule::CADENCE_INTERVAL
@@ -154,10 +150,9 @@ class SupplierDeliveryScheduleController extends Controller
         try {
             $poNumber = PurchaseOrder::nextNumber();
 
-            $po = PurchaseOrder::withoutGlobalScope(\App\Models\Scopes\BranchScope::class)->create([
+            $po = PurchaseOrder::create([
                 'po_number' => $poNumber,
                 'supplier_id' => $schedule->supplier_id,
-                'branch_id' => $schedule->branch_id,
                 'supplier_delivery_schedule_id' => $schedule->id,
                 'user_id' => Auth::id(),
                 'requested_by_id' => Auth::id(),
@@ -186,14 +181,6 @@ class SupplierDeliveryScheduleController extends Controller
     protected function validated(Request $request): array
     {
         return $request->validate([
-            'branch_id' => [
-                'required',
-                Rule::exists('branches', 'id')->where(
-                    fn ($query) => $query->where('receives_supplier_deliveries', true)
-                        ->where('is_active', true)
-                        ->whereNull('deleted_at')
-                ),
-            ],
             'supplier_id' => 'required|exists:suppliers,id',
             'cadence_type' => ['required', Rule::in(array_keys(SupplierDeliverySchedule::CADENCES))],
             'interval_days' => 'required_if:cadence_type,interval|nullable|integer|min:1|max:60',
@@ -206,15 +193,6 @@ class SupplierDeliveryScheduleController extends Controller
             'items.*.quantity' => 'required_with:items|numeric|min:0.001',
             'items.*.unit_cost' => 'nullable|numeric|min:0',
         ]);
-    }
-
-    protected function assertBranchInScope(Request $request, int $branchId): void
-    {
-        $user = $request->user();
-
-        if (! $user->isGlobal() && (int) $user->branch_id !== $branchId) {
-            abort(403, 'You can only schedule deliveries for your own branch.');
-        }
     }
 
     /**

@@ -38,7 +38,6 @@ interface Payment {
     method: string;
     status: string;
     customer_name: string;
-    branch_name: string;
     user_name: string;
     payable_type_label: string;
 }
@@ -261,7 +260,7 @@ export default function Index({
                 <PageHeader
                     title="Payments received"
                     count={totalCount}
-                    description="Audit log of all incoming funds by method, with the reference, customer and branch for every transaction."
+                    description="Audit log of all incoming funds by method, with the reference, customer and store for every transaction."
                 />
 
                 <StatStrip columns={3}>
@@ -293,15 +292,15 @@ export default function Index({
                         Payment log
                     </h2>
                     <p className="text-xs text-muted-foreground">
-                        Search by reference, customer, branch or method, then
-                        open a payment for its details.
+                        Search by reference, customer or method, then open a
+                        payment for its details.
                     </p>
                 </div>
 
                 <ModuleToolbar
                     search={filterForm.data.search}
                     onSearchChange={handleSearchChange}
-                    searchPlaceholder="Search ref, customer, branch or method…"
+                    searchPlaceholder="Search ref, customer or method…"
                     onClear={handleReset}
                     activeFilterCount={activeFilterCount}
                     onOpenFilters={() => setFilterDrawerOpen(true)}

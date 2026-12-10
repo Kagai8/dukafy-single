@@ -34,6 +34,7 @@ import {
     Split,
     Tags,
     Trash2,
+    Truck,
     UserRound,
     X,
 } from 'lucide-react';
@@ -67,6 +68,16 @@ interface Props {
     onShowFavourites?: () => void;
     tax?: TaxSettings;
     taxClasses?: TaxClassOption[];
+    delivery?: DeliveryDraft;
+    onDeliveryChange?: (next: DeliveryDraft) => void;
+}
+
+export interface DeliveryDraft {
+    enabled: boolean;
+    address: string;
+    contactName: string;
+    contactPhone: string;
+    scheduledFor: string;
 }
 
 interface PriceTier {
@@ -96,6 +107,8 @@ export default function ActiveCart({
     onShowFavourites,
     tax = FALLBACK_TAX_SETTINGS,
     taxClasses = [],
+    delivery,
+    onDeliveryChange,
 }: Props) {
     const [isSearchingCustomer, setIsSearchingCustomer] = useState(false);
     const [customerQuery, setCustomerQuery] = useState('');
@@ -377,6 +390,84 @@ export default function ActiveCart({
                     </button>
                 )}
             </div>
+
+            {/* ============ DELIVERY ============ */}
+            {delivery && onDeliveryChange && (
+                <div className="shrink-0 border-b border-border px-3 py-2">
+                    <label className="flex cursor-pointer items-center justify-between gap-3">
+                        <span className="flex items-center gap-2 text-[12px] font-semibold text-foreground">
+                            <Truck size={14} className="text-primary" />
+                            Deliver to customer
+                        </span>
+                        <input
+                            type="checkbox"
+                            checked={delivery.enabled}
+                            onChange={(e) =>
+                                onDeliveryChange({
+                                    ...delivery,
+                                    enabled: e.target.checked,
+                                })
+                            }
+                            className="h-4 w-4 accent-primary"
+                        />
+                    </label>
+
+                    {delivery.enabled && (
+                        <div className="mt-2 space-y-1.5">
+                            <Input
+                                value={delivery.address}
+                                onChange={(e) =>
+                                    onDeliveryChange({
+                                        ...delivery,
+                                        address: e.target.value,
+                                    })
+                                }
+                                placeholder="Delivery address *"
+                                className="h-9 rounded-lg border-border bg-secondary/40 text-[12px]"
+                            />
+                            <div className="grid grid-cols-2 gap-1.5">
+                                <Input
+                                    value={delivery.contactName}
+                                    onChange={(e) =>
+                                        onDeliveryChange({
+                                            ...delivery,
+                                            contactName: e.target.value,
+                                        })
+                                    }
+                                    placeholder="Contact name"
+                                    className="h-9 rounded-lg border-border bg-secondary/40 text-[12px]"
+                                />
+                                <Input
+                                    value={delivery.contactPhone}
+                                    onChange={(e) =>
+                                        onDeliveryChange({
+                                            ...delivery,
+                                            contactPhone: e.target.value,
+                                        })
+                                    }
+                                    placeholder="Phone"
+                                    className="h-9 rounded-lg border-border bg-secondary/40 text-[12px]"
+                                />
+                            </div>
+                            <Input
+                                type="date"
+                                value={delivery.scheduledFor}
+                                onChange={(e) =>
+                                    onDeliveryChange({
+                                        ...delivery,
+                                        scheduledFor: e.target.value,
+                                    })
+                                }
+                                className="h-9 rounded-lg border-border bg-secondary/40 text-[12px]"
+                            />
+                            <p className="text-[10.5px] text-muted-foreground">
+                                Stock is deducted at checkout; this only adds a
+                                delivery load for pick, pack and dispatch.
+                            </p>
+                        </div>
+                    )}
+                </div>
+            )}
 
             {/* ============ TABS ============ */}
             <div className="flex shrink-0 gap-1 border-b border-border p-2">

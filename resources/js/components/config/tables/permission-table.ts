@@ -14,7 +14,6 @@ const ALL_MODULES = [
     { label: 'Users', value: 'users', key: 'users' },
     { label: 'Roles', value: 'roles', key: 'roles' },
     { label: 'Permissions', value: 'permissions', key: 'permissions' },
-    { label: 'Branches', value: 'branches', key: 'branches' },
     { label: 'Customers', value: 'customers', key: 'customers' },
     { label: 'Suppliers', value: 'suppliers', key: 'suppliers' },
     { label: 'Products', value: 'products', key: 'products' },
@@ -44,11 +43,6 @@ const ALL_MODULES = [
     },
     { label: 'Invoices', value: 'invoices', key: 'invoices' },
     { label: 'Invoice Items', value: 'invoice-items', key: 'invoice-items' },
-    {
-        label: 'Branch Payment Settings',
-        value: 'branch-payment-settings',
-        key: 'branch-payment-settings',
-    },
     { label: 'Debts', value: 'debts', key: 'debts' },
     { label: 'Quotations', value: 'quotations', key: 'quotations' },
     {

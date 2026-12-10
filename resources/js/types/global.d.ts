@@ -8,8 +8,7 @@ interface AppConfig {
         id: number;
         name: string;
         email: string;
-        branch_id: number | null; // The user's assigned branch
-        isGlobalUser: boolean; // If the user can see all branches
+        isGlobalUser: boolean; // Full store access
         permissions: string[];
     };
     [key: string]: unknown; // Allows for flexibility with other keys

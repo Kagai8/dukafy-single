@@ -54,7 +54,6 @@ interface Quotation {
     valid_until: string | null;
     customer_id: number;
     customer_name: string;
-    branch_name: string;
     user_name: string;
     total_amount: number;
     status: 'draft' | 'sent' | 'accepted' | 'rejected' | 'expired';
@@ -69,17 +68,6 @@ interface Quotation {
         discount_amount?: number;
         price_category: 'retail' | 'wholesale' | 'special' | 'manual' | 'offer';
     }>;
-}
-
-interface UserContext {
-    branch_id: number | null;
-    is_global_user: boolean;
-}
-
-interface PagePropsWithConfig extends IndexProps {
-    inventoryConfig: {
-        userContext: UserContext | null;
-    };
 }
 
 interface QuotationForm {
@@ -122,7 +110,7 @@ type LookupData = {
         special_price: number;
         tax_class?: string | null;
     }>;
-    productStocks: Record<string, Record<string, number>>;
+    productStocks: Record<string, number>;
 };
 
 // 🟢 Stats Interface
@@ -155,8 +143,6 @@ export default function Index({
     tax = FALLBACK_TAX_SETTINGS,
     taxClasses = [],
 }: IndexProps) {
-    const { inventoryConfig } = usePage<PagePropsWithConfig>().props;
-    const currentUserContext = inventoryConfig?.userContext || null;
     const { flash } = usePage<{
         flash?: { success?: string; error?: string };
     }>().props;
@@ -242,7 +228,6 @@ export default function Index({
             })),
             total_amount: quote.total_amount,
             ['user_name' as any]: quote.user_name,
-            ['branch_name' as any]: quote.branch_name,
             ['status' as any]: quote.status,
             ['quotation_number' as any]: quote.quotation_number,
         });
@@ -577,7 +562,6 @@ export default function Index({
                                 }}
                                 mode={mode}
                                 extraData={lookupData}
-                                currentUserContext={currentUserContext}
                                 addButton={QuotationFormConfig.addButton}
                                 childrenPosition={
                                     mode === 'view' ? undefined : 0
@@ -599,10 +583,6 @@ export default function Index({
                                             data={form.data.items}
                                             onUpdate={handleItemUpdate}
                                             products={lookupData.products}
-                                            currentBranchId={
-                                                currentUserContext?.branch_id ||
-                                                null
-                                            }
                                             mode={mode}
                                             productStocks={
                                                 lookupData.productStocks

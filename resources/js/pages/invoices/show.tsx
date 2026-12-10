@@ -62,10 +62,10 @@ interface InvoiceDetail {
     balance_due: number;
     notes: string | null;
     prepared_by: string;
-    branch_name: string;
-    branch_address: string | null;
-    branch_phone: string | null;
-    branch_email: string | null;
+    store_name: string;
+    store_address: string | null;
+    store_phone: string | null;
+    store_email: string | null;
     customer_id: number;
     customer_name: string;
     customer_phone: string | null;
@@ -425,36 +425,36 @@ export default function Show({
                             <div className="flex flex-col gap-6 border-b border-border p-5 sm:p-6 lg:flex-row lg:items-start lg:justify-between">
                                 <div className="min-w-0">
                                     <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary text-[14px] font-bold text-primary-foreground">
-                                        {initialsOf(invoice.branch_name)}
+                                        {initialsOf(invoice.store_name)}
                                     </div>
                                     <div className="mt-3 text-[15px] font-semibold tracking-tight text-foreground">
-                                        {invoice.branch_name}
+                                        {invoice.store_name}
                                     </div>
                                     <div className="mt-1.5 space-y-1 text-[11.5px] text-muted-foreground">
-                                        {invoice.branch_address && (
+                                        {invoice.store_address && (
                                             <div className="flex items-start gap-1.5">
                                                 <MapPin
                                                     size={12}
                                                     className="mt-0.5 shrink-0"
                                                 />
                                                 <span>
-                                                    {invoice.branch_address}
+                                                    {invoice.store_address}
                                                 </span>
                                             </div>
                                         )}
-                                        {invoice.branch_phone && (
+                                        {invoice.store_phone && (
                                             <div className="flex items-center gap-1.5">
                                                 <Phone size={12} />
                                                 <span>
-                                                    {invoice.branch_phone}
+                                                    {invoice.store_phone}
                                                 </span>
                                             </div>
                                         )}
-                                        {invoice.branch_email && (
+                                        {invoice.store_email && (
                                             <div className="flex items-center gap-1.5">
                                                 <Mail size={12} />
                                                 <span>
-                                                    {invoice.branch_email}
+                                                    {invoice.store_email}
                                                 </span>
                                             </div>
                                         )}

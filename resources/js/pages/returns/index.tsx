@@ -45,7 +45,6 @@ const columns: TableColumn[] = [
         type: 'identity',
         subKey: 'customer_number',
     },
-    { label: 'Branch', key: 'branch' },
     { label: 'Source', key: 'source_type' },
     { label: 'Reference', key: 'source_reference', className: 'font-mono' },
     { label: 'Settlement', key: 'settlement', type: 'status' },
@@ -75,7 +74,6 @@ const actions: ActionConfig[] = [{ label: 'View', icon: Eye }];
 export default function ReturnsIndex({
     returns,
     stats,
-    branches,
     products,
     customers,
     refund_methods,
@@ -88,9 +86,6 @@ export default function ReturnsIndex({
     }>().props;
 
     const [search, setSearch] = useState(filters.search ?? '');
-    const [branchId, setBranchId] = useState(
-        filters.branch_id ? String(filters.branch_id) : '',
-    );
     const [settlement, setSettlement] = useState(filters.settlement ?? '');
     const [status, setStatus] = useState(filters.status ?? '');
     const [dateFrom, setDateFrom] = useState(filters.date_from ?? '');
@@ -109,7 +104,6 @@ export default function ReturnsIndex({
 
     useEffect(() => {
         setSearch(filters.search ?? '');
-        setBranchId(filters.branch_id ? String(filters.branch_id) : '');
         setSettlement(filters.settlement ?? '');
         setStatus(filters.status ?? '');
         setDateFrom(filters.date_from ?? '');
@@ -119,7 +113,6 @@ export default function ReturnsIndex({
     const buildQuery = (overrides: Record<string, string> = {}) => {
         const query: Record<string, string> = {
             search,
-            branch_id: branchId,
             settlement,
             status,
             date_from: dateFrom,
@@ -140,7 +133,6 @@ export default function ReturnsIndex({
 
     const resetFilters = () => {
         setSearch('');
-        setBranchId('');
         setSettlement('');
         setStatus('');
         setDateFrom('');
@@ -153,29 +145,9 @@ export default function ReturnsIndex({
     };
 
     const activeFilterCount =
-        (branchId ? 1 : 0) +
-        (settlement ? 1 : 0) +
-        (status ? 1 : 0) +
-        (dateFrom || dateTo ? 1 : 0);
+        (settlement ? 1 : 0) + (status ? 1 : 0) + (dateFrom || dateTo ? 1 : 0);
 
     const filterFields: FilterField[] = [
-        ...(branches.length > 1
-            ? [
-                  {
-                      type: 'select' as const,
-                      key: 'branch_id',
-                      label: 'Branch',
-                      placeholder: 'All branches',
-                      options: [
-                          { label: 'All branches', value: '' },
-                          ...branches.map((branch) => ({
-                              label: branch.name,
-                              value: String(branch.id),
-                          })),
-                      ],
-                  },
-              ]
-            : []),
         {
             type: 'select',
             key: 'settlement',
@@ -207,7 +179,6 @@ export default function ReturnsIndex({
     ];
 
     const drawerValues: FilterValues = {
-        branch_id: branchId,
         settlement,
         status,
         date_from: dateFrom,
@@ -215,13 +186,11 @@ export default function ReturnsIndex({
     };
 
     const handleApplyFilters = (values: FilterValues) => {
-        setBranchId(values.branch_id ?? '');
         setSettlement(values.settlement ?? '');
         setStatus(values.status ?? '');
         setDateFrom(values.date_from ?? '');
         setDateTo(values.date_to ?? '');
         visit({
-            branch_id: values.branch_id ?? '',
             settlement: values.settlement ?? '',
             status: values.status ?? '',
             date_from: values.date_from ?? '',
@@ -352,7 +321,7 @@ export default function ReturnsIndex({
                     open={filterDrawerOpen}
                     onOpenChange={setFilterDrawerOpen}
                     title="Filter returns"
-                    description="Narrow the register by branch, settlement, status or date."
+                    description="Narrow the register by settlement, status or date."
                     fields={filterFields}
                     value={drawerValues}
                     onApply={handleApplyFilters}
@@ -362,14 +331,10 @@ export default function ReturnsIndex({
                 <CreateReturnDialog
                     open={createOpen}
                     onOpenChange={setCreateOpen}
-                    branches={branches}
                     products={products}
                     customers={customers}
                     refundMethods={refund_methods}
                     reasons={reasons}
-                    defaultBranchId={
-                        branchId ? Number(branchId) : (branches[0]?.id ?? null)
-                    }
                 />
 
                 <ReturnDetailDialog

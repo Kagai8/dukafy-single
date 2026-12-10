@@ -5,6 +5,7 @@ namespace Tests\Feature\Qa;
 use App\Models\Discount;
 use App\Models\Invoice;
 use App\Models\PosSale;
+use App\Models\PosSaleItem;
 use App\Models\Quotation;
 use App\Models\User;
 
@@ -50,7 +51,7 @@ class DiscountOffersTest extends QaTestCase
     }
 
     /**
-     * @return array{0: PosSale, 1: \App\Models\PosSaleItem}
+     * @return array{0: PosSale, 1: PosSaleItem}
      */
     private function sell(int $qty, float $price, string $priceType = 'retail'): array
     {
@@ -341,7 +342,6 @@ class DiscountOffersTest extends QaTestCase
             'name' => 'QA Submitter',
             'email' => 'qa.submitter@example.test',
             'password' => bcrypt('secret'),
-            'branch_id' => $this->warehouse->id,
         ]);
         $submitter->givePermissionTo(['access-discounts', 'create-discount']);
 
@@ -369,7 +369,6 @@ class DiscountOffersTest extends QaTestCase
             'name' => 'QA Outsider',
             'email' => 'qa.outsider@example.test',
             'password' => bcrypt('secret'),
-            'branch_id' => $this->warehouse->id,
         ]);
         $this->actingAs($outsider)->post(route('discounts.store'), [
             'label' => 'Forbidden offer',

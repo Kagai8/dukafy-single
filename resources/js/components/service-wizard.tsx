@@ -610,8 +610,8 @@ export function ServiceWizard({
                                         Hair dye, spare parts, cleaning
                                         chemicals — anything you already hold in
                                         inventory. Turn this on and the goods
-                                        are deducted from the branch that rings
-                                        up the job.
+                                        are deducted from stock when the job is
+                                        rung up.
                                     </p>
                                 </div>
 
@@ -820,9 +820,9 @@ export function ServiceWizard({
                                         />
 
                                         <p className="text-[11px] text-muted-foreground">
-                                            Goods move from the selling branch
-                                            and are restored if the job is
-                                            returned. Quantities are in each
+                                            Goods move out of stock and are
+                                            restored if the job is returned.
+                                            Quantities are in each
                                             product&apos;s stock unit.
                                         </p>
                                     </>

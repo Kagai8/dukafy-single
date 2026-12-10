@@ -33,11 +33,6 @@ export const UserTableConfig = {
             key: 'role_name', // We will load the role name via relationship
             className: 'p-4 border text-center font-medium',
         },
-        {
-            label: 'Branch',
-            key: 'branch_name', // We will load the branch name via relationship
-            className: 'p-4 border text-center font-medium',
-        },
 
         // Status & Dates
         {

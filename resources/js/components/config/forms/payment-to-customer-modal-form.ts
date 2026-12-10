@@ -87,15 +87,6 @@ export const PaymentToCustomerFormConfig = {
                     disabled: true,
                 },
                 {
-                    id: 'branch',
-                    key: 'branch_name',
-                    name: 'branch_name',
-                    label: 'Branch',
-                    type: 'text',
-                    colSpan: 1,
-                    disabled: true,
-                },
-                {
                     id: 'user',
                     key: 'user_name',
                     name: 'user_name',

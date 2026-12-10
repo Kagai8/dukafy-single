@@ -2,13 +2,12 @@
 
 namespace Tests\Feature\Qa;
 
-use App\Models\Branch;
 use App\Models\Driver;
-use App\Models\StockTransfer;
 use App\Models\User;
 use App\Models\Vehicle;
 use App\Models\VehicleAssignment;
 use App\Models\VehicleFuelEntry;
+use App\Support\ExpenseLedger;
 use Illuminate\Support\Facades\Hash;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -59,45 +58,17 @@ class FleetTest extends QaTestCase
         ], $extra));
     }
 
-    protected function branchUser(string $email = 'qa.fleet@example.test', array $permissions = ['access-fleet']): User
+    protected function fleetUser(string $email = 'qa.fleet@example.test', array $permissions = ['access-fleet']): User
     {
         $user = User::create([
             'name' => 'QA Dispatcher',
             'email' => $email,
             'password' => Hash::make('password'),
-            'branch_id' => $this->branch->id,
         ]);
 
         $user->givePermissionTo($permissions);
 
         return $user->fresh();
-    }
-
-    protected function pack(Branch $branch, string $pack = 'advanced'): Branch
-    {
-        $branch->update([
-            'warehouse_pack' => $pack,
-            'warehouse_features' => Branch::warehousePackFeatures($pack),
-        ]);
-
-        return $branch->fresh();
-    }
-
-    protected function acceptedTransfer(int $qty = 5): StockTransfer
-    {
-        $this->actingAs($this->admin)->post(route('stock-transfers.store'), [
-            'source_branch_id' => $this->warehouse->id,
-            'destination_branch_id' => $this->branch->id,
-            'transfer_date' => now()->toDateString(),
-            'items' => [['product_id' => $this->productA->id, 'quantity' => $qty]],
-        ])->assertRedirect();
-
-        $transfer = StockTransfer::withoutGlobalScopes()->latest('id')->firstOrFail();
-
-        $this->actingAs($this->admin)->post(route('stock-transfers.initiate', $transfer))->assertRedirect();
-        $this->actingAs($this->admin)->post(route('stock-transfers.approve', $transfer->fresh()))->assertRedirect();
-
-        return $transfer->fresh();
     }
 
     public function test_fleet_board_lists_vehicles_drivers_assignments_and_fuel_cost(): void
@@ -137,12 +108,11 @@ class FleetTest extends QaTestCase
             );
     }
 
-    public function test_vehicle_management_is_permission_and_branch_scoped(): void
+    public function test_vehicle_management_requires_the_manage_permission(): void
     {
-        $dispatcher = $this->branchUser();
+        $dispatcher = $this->fleetUser();
 
         $payload = [
-            'branch_id' => $this->branch->id,
             'name' => 'Nakuru Van',
             'plate_number' => 'KDN 900B',
             'type' => 'van',
@@ -160,43 +130,12 @@ class FleetTest extends QaTestCase
 
         $this->assertDatabaseHas('vehicles', [
             'name' => 'Nakuru Van',
-            'branch_id' => $this->branch->id,
         ]);
-
-        // Another branch and the company fleet are out of scope.
-        $this->actingAs($dispatcher->fresh())
-            ->post('/fleet/vehicles', [
-                'branch_id' => $this->warehouse->id,
-                'name' => 'Warehouse Truck',
-                'plate_number' => 'KDA 777C',
-                'type' => 'truck',
-            ])
-            ->assertSessionHasErrors('branch_id');
-
-        $this->actingAs($dispatcher->fresh())
-            ->post('/fleet/vehicles', [
-                'branch_id' => null,
-                'name' => 'Company Truck',
-                'plate_number' => 'KDA 888D',
-                'type' => 'truck',
-            ])
-            ->assertSessionHasErrors('branch_id');
 
         // Plates are unique across the fleet.
         $this->actingAs($dispatcher->fresh())
             ->post('/fleet/vehicles', $payload)
             ->assertSessionHasErrors('plate_number');
-
-        // A company-fleet vehicle cannot be edited from a branch.
-        $companyVehicle = $this->vehicle(['name' => 'Company Lorry', 'plate_number' => 'KDA 555E']);
-
-        $this->actingAs($dispatcher->fresh())
-            ->put('/fleet/vehicles/'.$companyVehicle->id, [
-                'name' => 'Renamed',
-                'plate_number' => 'KDA 555E',
-                'type' => 'truck',
-            ])
-            ->assertForbidden();
     }
 
     public function test_vehicles_and_drivers_with_history_cannot_be_deleted(): void
@@ -280,13 +219,13 @@ class FleetTest extends QaTestCase
 
     public function test_bulk_fuel_removal_also_forgets_the_linked_expense(): void
     {
-        $vehicle = $this->vehicle(['branch_id' => $this->branch->id]);
+        $vehicle = $this->vehicle();
         $this->assign($vehicle);
 
         $entry = $this->fuel($vehicle, VehicleFuelEntry::TYPE_TOP_UP, 1500, null, [
             'paid_via' => 'cash',
         ]);
-        \App\Support\ExpenseLedger::syncFuelEntry($entry);
+        ExpenseLedger::syncFuelEntry($entry);
 
         $this->assertDatabaseHas('expenses', [
             'source_type' => 'fuel_entry',
@@ -310,12 +249,12 @@ class FleetTest extends QaTestCase
 
     public function test_bulk_delete_enforces_the_permission_of_the_record_type(): void
     {
-        $vehicle = $this->vehicle(['branch_id' => $this->branch->id]);
+        $vehicle = $this->vehicle();
         $this->assign($vehicle);
 
         $entry = $this->fuel($vehicle, VehicleFuelEntry::TYPE_TOP_UP, 700);
 
-        $logOnly = $this->branchUser('qa.fleet.bulk.log@example.test', ['access-fleet', 'log-fuel']);
+        $logOnly = $this->fleetUser('qa.fleet.bulk.log@example.test', ['access-fleet', 'log-fuel']);
 
         $this->actingAs($logOnly)
             ->post('/fleet/bulk-delete', [
@@ -518,7 +457,7 @@ class FleetTest extends QaTestCase
     {
         $vehicle = $this->vehicle();
         $this->assign($vehicle);
-        $dispatcher = $this->branchUser('qa.fleet.fuel@example.test');
+        $dispatcher = $this->fleetUser('qa.fleet.fuel@example.test');
 
         $this->actingAs($dispatcher)
             ->post('/fleet/fuel', [
@@ -547,96 +486,14 @@ class FleetTest extends QaTestCase
         ]);
     }
 
-    public function test_internal_dispatch_links_the_days_fleet_driver_and_costs_the_net_fuel(): void
+    public function test_fleet_board_needs_the_module_permission(): void
     {
-        $this->pack($this->warehouse, 'standard');
-        $vehicle = $this->vehicle();
-        $assignment = $this->assign($vehicle);
-        $transfer = $this->acceptedTransfer(5);
+        $this->vehicle();
 
-        $this->fuel($vehicle, VehicleFuelEntry::TYPE_START_AMOUNT, 5000);
-        $this->fuel($vehicle, VehicleFuelEntry::TYPE_TOP_UP, 2000);
-        $this->fuel($vehicle, VehicleFuelEntry::TYPE_CHANGE, 500);
-
-        // The board sends with the fleet vehicle only — no login driver.
-        $this->actingAs($this->admin)
-            ->post(route('stock-transfers.send', $transfer), [
-                'delivery_type' => 'internal',
-                'vehicle_id' => $vehicle->id,
-                'delivery_time' => now()->toDateString(),
-            ])
-            ->assertRedirect();
-
-        $transfer->refresh();
-        $this->assertSame('sent', $transfer->status);
-        $this->assertNull($transfer->assigned_to_user_id);
-        $this->assertSame($assignment->driver_id, $transfer->driver_id);
-
-        $this->actingAs($this->admin)
-            ->get('/warehousing?tab=dispatch&branch='.$this->warehouse->id)
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->where('dispatch.data.0.cost', 6500)
-                ->where('dispatch.data.0.cost_source', 'fuel')
-                ->where('dispatch.data.0.driver', $assignment->driver->name)
-            );
-
-        // Fleet vouches: one dispatch served by the vehicle and the driver.
-        $this->actingAs($this->admin)
-            ->get('/fleet')
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->where('vehicles', fn ($rows) => collect($rows)->firstWhere('name', 'QA Truck')['dispatches_30d'] === 1)
-                ->where('drivers', fn ($rows) => collect($rows)->firstWhere('id', $assignment->driver_id)['dispatches_30d'] === 1)
-            );
-    }
-
-    public function test_internal_dispatch_rejects_a_vehicle_without_a_driver_that_day(): void
-    {
-        $this->pack($this->warehouse);
-        $vehicle = $this->vehicle();
-        $transfer = $this->acceptedTransfer(5);
-        $this->assign($vehicle, now()->subDay()->toDateString());
-
-        $this->actingAs($this->admin)
-            ->post(route('stock-transfers.send', $transfer), [
-                'delivery_type' => 'internal',
-                'vehicle_id' => $vehicle->id,
-            ])
-            ->assertSessionHas('flash.error');
-
-        $this->assertSame('accepted', $transfer->fresh()->status);
-    }
-
-    public function test_branch_users_see_the_company_fleet_and_their_own_branch_only(): void
-    {
-        $this->vehicle(['name' => 'Company Truck', 'plate_number' => 'KDA 111A']);
-        $this->vehicle([
-            'name' => 'Nakuru Van',
-            'plate_number' => 'KDA 222B',
-            'branch_id' => $this->branch->id,
-        ]);
-        $this->vehicle([
-            'name' => 'Warehouse Truck',
-            'plate_number' => 'KDA 333C',
-            'branch_id' => $this->warehouse->id,
-        ]);
-
-        $dispatcher = $this->branchUser('qa.fleet.scope@example.test');
-
-        $this->actingAs($dispatcher)
-            ->get('/fleet')
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->where('vehicles', fn ($vehicles) => collect($vehicles)->pluck('name')->sort()->values()->all() === ['Company Truck', 'Nakuru Van'])
-            );
-
-        // A user without the module permission cannot open the board.
         $outsider = User::create([
             'name' => 'QA Outsider',
             'email' => 'qa.fleet.outsider@example.test',
             'password' => Hash::make('password'),
-            'branch_id' => $this->branch->id,
         ]);
 
         $this->actingAs($outsider)

@@ -10,9 +10,9 @@ use App\Models\User;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /**
- * QA: the reports workspace produces a monthly pack per branch, budgets and
- * supplier bills persist correctly, and every section query runs against the
- * real schema.
+ * QA: the reports workspace produces a monthly pack, budgets and supplier
+ * bills persist correctly, and every section query runs against the real
+ * schema.
  */
 class ReportsWorkspaceTest extends QaTestCase
 {
@@ -46,7 +46,7 @@ class ReportsWorkspaceTest extends QaTestCase
 
     public function test_every_report_section_executes_against_the_live_schema(): void
     {
-        foreach (['monthly_close', 'finance', 'sales', 'purchasing', 'inventory', 'operations', 'governance'] as $section) {
+        foreach (['monthly_close', 'finance', 'sales', 'purchasing', 'inventory', 'assets', 'operations', 'governance'] as $section) {
             [$from, $to] = $this->monthBounds();
 
             $this->actingAs($this->admin)
@@ -86,7 +86,6 @@ class ReportsWorkspaceTest extends QaTestCase
 
         $this->actingAs($this->admin)
             ->post(route('reports.budgets.store'), [
-                'branch_id' => $this->warehouse->id,
                 'period' => $this->month(),
                 'revenue_target' => 100000,
                 'notes' => 'QA budget',
@@ -96,7 +95,7 @@ class ReportsWorkspaceTest extends QaTestCase
             ])
             ->assertRedirect();
 
-        $budget = Budget::where('branch_id', $this->warehouse->id)->where('period', $this->month())->firstOrFail();
+        $budget = Budget::where('period', $this->month())->firstOrFail();
         $this->assertEquals(100000, (float) $budget->revenue_target);
         $this->assertCount(1, $budget->lines);
         $this->assertEquals(25000, (float) $budget->lines->first()->amount);
@@ -104,7 +103,6 @@ class ReportsWorkspaceTest extends QaTestCase
         // A second save replaces the lines instead of stacking duplicates.
         $this->actingAs($this->admin)
             ->post(route('reports.budgets.store'), [
-                'branch_id' => $this->warehouse->id,
                 'period' => $this->month(),
                 'revenue_target' => 120000,
                 'lines' => [
@@ -124,7 +122,6 @@ class ReportsWorkspaceTest extends QaTestCase
                 'section' => 'monthly_close',
                 'from' => $from,
                 'to' => $to,
-                'branch' => $this->warehouse->id,
             ]))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page->where(
@@ -138,7 +135,6 @@ class ReportsWorkspaceTest extends QaTestCase
     {
         $this->actingAs($this->admin)
             ->post(route('reports.supplier-bills.store'), [
-                'branch_id' => $this->warehouse->id,
                 'supplier_id' => $this->supplier->id,
                 'reference' => 'QA-BILL-001',
                 'bill_date' => now()->toDateString(),
@@ -192,7 +188,7 @@ class ReportsWorkspaceTest extends QaTestCase
 
         // The payables aging table carries the same supplier balance.
         $this->actingAs($this->admin)
-            ->get(route('reports.index', ['section' => 'purchasing', 'branch' => $this->warehouse->id]))
+            ->get(route('reports.index', ['section' => 'purchasing']))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page->where(
                 'payload.tables',
@@ -210,7 +206,6 @@ class ReportsWorkspaceTest extends QaTestCase
                 'section' => 'monthly_close',
                 'from' => $from,
                 'to' => $to,
-                'branch' => 'all',
             ]))
             ->assertOk()
             ->assertHeader('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
@@ -221,7 +216,6 @@ class ReportsWorkspaceTest extends QaTestCase
                 'section' => 'monthly_close',
                 'from' => $from,
                 'to' => $to,
-                'branch' => 'all',
             ]))
             ->assertOk()
             ->assertHeader('content-type', 'application/pdf');

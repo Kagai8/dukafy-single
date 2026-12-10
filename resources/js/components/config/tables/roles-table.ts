@@ -28,8 +28,8 @@ export const RoleTableConfig = {
         },
 
         {
-            label: 'All Branch Access',
-            key: 'all_branch_access',
+            label: 'Full Store Access',
+            key: 'full_store_access',
             type: 'boolean',
             className: 'p-4 border text-center w-24',
         },

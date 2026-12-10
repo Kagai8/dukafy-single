@@ -7,7 +7,10 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
+use Maatwebsite\Excel\Concerns\FromCollection;
+use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Facades\Excel;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
@@ -217,7 +220,7 @@ class CategoryController extends Controller
 
     public function exportSingleExcel(Category $category)
     {
-        return Excel::download(new class($category) implements \Maatwebsite\Excel\Concerns\FromCollection, \Maatwebsite\Excel\Concerns\WithHeadings
+        return Excel::download(new class($category) implements FromCollection, WithHeadings
         {
             protected $category;
 
@@ -296,7 +299,7 @@ class CategoryController extends Controller
             return back()->with('error', 'No categories selected.');
         }
 
-        return Excel::download(new class($categories) implements \Maatwebsite\Excel\Concerns\FromCollection, \Maatwebsite\Excel\Concerns\WithHeadings
+        return Excel::download(new class($categories) implements FromCollection, WithHeadings
         {
             protected $categories;
 
@@ -368,7 +371,7 @@ class CategoryController extends Controller
                     fclose($handle);
                 }
             } else {
-                $sheets = \Maatwebsite\Excel\Facades\Excel::toArray(new \stdClass, $file);
+                $sheets = Excel::toArray(new \stdClass, $file);
                 $rawRows = $sheets[0] ?? [];
                 if ($rawRows !== []) {
                     $headerRow = array_shift($rawRows);
@@ -497,7 +500,7 @@ class CategoryController extends Controller
      */
     private function uniqueSlug(string $name, ?int $ignoreId = null): string
     {
-        $base = \Illuminate\Support\Str::slug($name) ?: 'category';
+        $base = Str::slug($name) ?: 'category';
         $slug = $base;
         $suffix = 2;
 

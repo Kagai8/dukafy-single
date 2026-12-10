@@ -11,8 +11,6 @@ export interface ReturnRow {
     id: number;
     return_number: string;
     return_date: string | null;
-    branch: string | null;
-    branch_code: string | null;
     customer: string;
     customer_number: string | null;
     source_type: string;
@@ -46,14 +44,6 @@ export interface ReturnFilters {
     date_to?: string | null;
     settlement?: string | null;
     status?: string | null;
-    branch_id?: number | null;
-}
-
-export interface BranchOption {
-    id: number;
-    name: string;
-    code: string | null;
-    sells_to_customers: boolean;
 }
 
 export interface ProductOption {
@@ -112,7 +102,6 @@ export interface ReturnsPageProps {
         total: number;
     };
     stats: ReturnStats;
-    branches: BranchOption[];
     products: ProductOption[];
     customers: CustomerOption[];
     refund_methods: string[];

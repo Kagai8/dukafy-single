@@ -54,18 +54,18 @@ export const RoleModalFormConfig = {
             colSpan: 2, // Full width (span 2 columns)
             // 🛑 SECURITY: Prevent disabling the Super Admin role
         },
-        // 🟢 NEW: All Branch Access Checkbox
+        // 🟢 NEW: Full Store Access Checkbox
         {
-            id: 'role-all-branch-access',
-            key: 'all_branch_access',
-            name: 'all_branch_access',
-            label: 'All Branch Access (Bypass Scope)?',
+            id: 'role-full-store-access',
+            key: 'full_store_access',
+            name: 'full_store_access',
+            label: 'Full Store Access?',
             type: 'checkbox',
             placeholder:
-                'Grants access to data across all branches (e.g., Accountant, General Manager).',
+                'Grants access to every record in the store (e.g., Accountant, General Manager).',
             tabIndex: 5, // Adjust tab index
             colSpan: 2, // Full width
-            // 🛑 SECURITY: The Super Admin role MUST always have all branch access, and this field should be disabled for them to prevent accidental removal.
+            // 🛑 SECURITY: The Super Admin role MUST always have full store access, and this field should be disabled for them to prevent accidental removal.
 
             // 🟢 HINT: If disabled for super-admin, its default value must be TRUE in the backend seed/database if that role exists.
         },

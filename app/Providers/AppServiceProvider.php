@@ -40,8 +40,8 @@ class AppServiceProvider extends ServiceProvider
 
             // Warehouse tasks point at the work they belong to.
             'purchase_order' => 'App\Models\PurchaseOrder',
-            'stock_transfer' => 'App\Models\StockTransfer',
             'stock_count_session' => 'App\Models\StockCountSession',
+            'delivery' => 'App\Models\Delivery',
         ]);
     }
 }

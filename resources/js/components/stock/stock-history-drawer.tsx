@@ -7,7 +7,6 @@ interface LedgerStock {
     id: number;
     current_stock: number;
     product: { name: string; sku: string };
-    branch: { name: string; code: string };
 }
 
 interface LedgerEntry {
@@ -26,7 +25,6 @@ interface LedgerEntry {
 
 interface LedgerPayload {
     product: { name: string; sku: string } | null;
-    branch: { name: string; code: string } | null;
     current_stock: number;
     entries: LedgerEntry[];
 }
@@ -119,7 +117,7 @@ export function StockHistoryDrawer({
                             {stock.product.name}
                         </h2>
                         <p className="mt-0.5 text-[11.5px] text-muted-foreground">
-                            {stock.product.sku} · {stock.branch.name}
+                            {stock.product.sku}
                         </p>
                         <div className="mt-2 flex items-center gap-2 text-[11.5px]">
                             <span className="rounded-full bg-secondary px-2 py-0.5 font-semibold text-foreground tabular">
@@ -158,8 +156,8 @@ export function StockHistoryDrawer({
                                 No movements recorded
                             </p>
                             <p className="mt-1 text-[11.5px] text-muted-foreground">
-                                Sales, transfers, receipts and adjustments for
-                                this line will appear here.
+                                Sales, receipts and adjustments for this line
+                                will appear here.
                             </p>
                         </div>
                     )}

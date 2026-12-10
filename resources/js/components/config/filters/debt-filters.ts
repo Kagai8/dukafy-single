@@ -15,11 +15,4 @@ export const DebtFilters: FilterDefinition[] = [
         lookupKey: 'aging_buckets',
         placeholder: 'Select Period',
     },
-    {
-        id: 'branch_id',
-        label: 'Origin Branch',
-        type: 'select',
-        lookupKey: 'branches',
-        placeholder: 'All Branches',
-    },
 ];

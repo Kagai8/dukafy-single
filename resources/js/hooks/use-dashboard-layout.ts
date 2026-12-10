@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react';
 export const DASHBOARD_WIDGETS = [
     'sales',
     'goal',
-    'comparison',
     'lowstock',
     'cashup',
     'recent',
@@ -15,7 +14,6 @@ export type DashboardWidgetId = (typeof DASHBOARD_WIDGETS)[number];
 export const WIDGET_LABELS: Record<DashboardWidgetId, string> = {
     sales: 'Sales trend',
     goal: 'Sales goal',
-    comparison: 'Branch comparison',
     lowstock: 'Low stock items',
     cashup: 'Cash-up today',
     recent: 'Recent payments',

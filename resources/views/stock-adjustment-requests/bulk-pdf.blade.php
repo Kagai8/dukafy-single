@@ -13,7 +13,6 @@
             <tr>
                 <th width="4%">#</th>
                 <th width="6%">Type</th>
-                <th width="12%">Branch</th>
                 <th width="20%">Product / SKU</th>
                 <th width="8%" style="text-align: right;">Qty</th>
                 <th width="12%">Reason</th>
@@ -34,7 +33,6 @@
                             <span class="qty-out">OUT (-)</span>
                         @endif
                     </td>
-                    <td>{{ $req->branch->name ?? '—' }}</td>
                     <td>
                         <strong>{{ $req->product->name ?? '—' }}</strong><br>
                         <span style="color:#666; font-size:8px;">{{ $req->product->sku ?? '' }}</span>

@@ -3,12 +3,17 @@
 namespace App\Http\Controllers;
 
 use App\Models\Invoice;
+use App\Models\PosSale;
 use App\Models\Sale;
+use App\Support\Quantity;
 use App\Support\ThermalPaper;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
+use Maatwebsite\Excel\Concerns\FromCollection;
+use Maatwebsite\Excel\Concerns\ShouldAutoSize;
+use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Facades\Excel;
 
 class SaleController extends Controller
@@ -23,7 +28,6 @@ class SaleController extends Controller
         $query = Sale::with([
             'customer:id,name',
             'user:id,name',
-            'branch:id,name',
             'items.product:id,name',
         ]);
 
@@ -34,7 +38,6 @@ class SaleController extends Controller
                     ->orWhere('payment_status', 'ilike', "%{$search}%")
                   // Search Relations
                     ->orWhereHas('customer', fn ($sq) => $sq->where('name', 'ilike', "%{$search}%"))
-                    ->orWhereHas('branch', fn ($sq) => $sq->where('name', 'ilike', "%{$search}%")) // 🟢 Branch Search
                     ->orWhereHas('user', fn ($sq) => $sq->where('name', 'ilike', "%{$search}%")); // 🟢 User Search
 
                 // 🟢 Source Search (Map "POS" or "Invoice" text to Class Names)
@@ -73,9 +76,9 @@ class SaleController extends Controller
 
         $transform = function (Sale $sale) {
             $sourceLabel = 'Unknown';
-            if ($sale->source_type === \App\Models\PosSale::class) {
+            if ($sale->source_type === PosSale::class) {
                 $sourceLabel = 'POS';
-            } elseif ($sale->source_type === \App\Models\Invoice::class) {
+            } elseif ($sale->source_type === Invoice::class) {
                 $sourceLabel = 'Invoice';
             }
 
@@ -92,7 +95,6 @@ class SaleController extends Controller
                 'created_at' => $sale->created_at->format('Y-m-d H:i'),
                 'created_at_formatted' => $sale->created_at->format('d M Y, h:i A'),
                 'customer_name' => $sale->customer->name ?? 'Unknown',
-                'branch_name' => $sale->branch->name ?? 'N/A', // 🟢 This will be used in the table
                 'user_name' => $sale->user->name ?? 'System',
                 'source_type_label' => $sourceLabel,
 
@@ -149,7 +151,7 @@ class SaleController extends Controller
      */
     public function exportPdf(Sale $sale)
     {
-        $sale->load(['customer', 'branch', 'user', 'items.product', 'source']);
+        $sale->load(['customer', 'user', 'items.product', 'source']);
 
         $pdf = Pdf::loadView('sales.single-pdf', compact('sale'))
             ->setPaper('a4', 'portrait');
@@ -159,7 +161,7 @@ class SaleController extends Controller
 
     public function thermalReceipt(Sale $sale)
     {
-        $sale->load(['customer', 'branch', 'user', 'items.product', 'source']);
+        $sale->load(['customer', 'user', 'items.product', 'source']);
 
         $pdf = Pdf::loadView('sales.thermal-receipt', compact('sale'))
             ->setPaper(ThermalPaper::size($sale->items->count()), 'portrait');
@@ -172,9 +174,9 @@ class SaleController extends Controller
      */
     public function exportExcel(Sale $sale)
     {
-        $sale->load(['customer', 'branch', 'user', 'items.product']);
+        $sale->load(['customer', 'user', 'items.product']);
 
-        return Excel::download(new class($sale) implements \Maatwebsite\Excel\Concerns\FromCollection, \Maatwebsite\Excel\Concerns\ShouldAutoSize, \Maatwebsite\Excel\Concerns\WithHeadings
+        return Excel::download(new class($sale) implements FromCollection, ShouldAutoSize, WithHeadings
         {
             protected $sale;
 
@@ -188,11 +190,10 @@ class SaleController extends Controller
                 return $this->sale->items->map(fn ($item) => [
                     $this->sale->reference_no,
                     optional($this->sale->created_at)->format('Y-m-d'),
-                    $this->sale->branch->name ?? 'N/A',
                     $this->sale->customer->name ?? 'Walk-in',
                     $this->sale->user->name ?? 'System',
                     $item->product->name ?? 'N/A',
-                    \App\Support\Quantity::normalize($item->quantity),
+                    Quantity::normalize($item->quantity),
                     (float) $item->unit_price,
                     (float) $item->total_price,
                 ]);
@@ -200,7 +201,7 @@ class SaleController extends Controller
 
             public function headings(): array
             {
-                return ['Reference', 'Date', 'Branch', 'Customer', 'Cashier', 'Product', 'Qty', 'Unit Price', 'Line Total'];
+                return ['Reference', 'Date', 'Customer', 'Cashier', 'Product', 'Qty', 'Unit Price', 'Line Total'];
             }
         }, "Sale_{$sale->reference_no}.xlsx");
     }
@@ -218,7 +219,7 @@ class SaleController extends Controller
         }
 
         $sales = Sale::whereIn('id', $idArray)
-            ->with(['customer', 'branch', 'user']) // 🟢 Loading Branch and User
+            ->with(['customer', 'user']) // 🟢 Loading User
             ->latest()
             ->get();
 
@@ -229,7 +230,7 @@ class SaleController extends Controller
     }
 
     /**
-     * Bulk Excel: Export with Branch & User
+     * Bulk Excel export
      */
     public function bulkExportExcel($ids)
     {
@@ -241,11 +242,11 @@ class SaleController extends Controller
         }
 
         $sales = Sale::whereIn('id', $idArray)
-            ->with(['customer', 'branch', 'user'])
+            ->with(['customer', 'user'])
             ->latest()
             ->get();
 
-        return Excel::download(new class($sales) implements \Maatwebsite\Excel\Concerns\FromCollection, \Maatwebsite\Excel\Concerns\ShouldAutoSize, \Maatwebsite\Excel\Concerns\WithHeadings
+        return Excel::download(new class($sales) implements FromCollection, ShouldAutoSize, WithHeadings
         {
             protected $sales;
 
@@ -279,7 +280,6 @@ class SaleController extends Controller
                     return [
                         $s->created_at->format('Y-m-d'),
                         $s->reference_no,
-                        $s->branch->name ?? 'N/A',
                         $s->customer->name ?? 'Walk-in',
                         $s->user->name ?? 'System',
                         $source, // 🟢 Added Source Column
@@ -293,7 +293,7 @@ class SaleController extends Controller
             public function headings(): array
             {
                 // 🟢 Added 'Source' to headers
-                return ['Date', 'Reference', 'Branch', 'Customer', 'Cashier', 'Source', 'Total Amount', 'Paid Amount', 'Status'];
+                return ['Date', 'Reference', 'Customer', 'Cashier', 'Source', 'Total Amount', 'Paid Amount', 'Status'];
             }
         }, 'Sales_Register.xlsx');
     }

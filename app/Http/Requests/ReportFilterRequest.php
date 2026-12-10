@@ -23,8 +23,7 @@ class ReportFilterRequest extends FormRequest
             'page' => 'nullable|integer',
             'search' => 'nullable|string|max:255',
 
-            // 🟢 Branch & Product remain core
-            'branch_id' => 'nullable|string',
+            // 🟢 Product remains core
             'product_id' => 'nullable|exists:products,id',
             'brand_id' => 'nullable|exists:brands,id',
             'category_id' => 'nullable|exists:categories,id',
@@ -65,7 +64,6 @@ class ReportFilterRequest extends FormRequest
         $this->merge([
             'tab' => $this->tab ?? 'valuation',
             'perPage' => $this->perPage ?? 10,
-            'branch_id' => ($this->branch_id === '' || $this->branch_id === null) ? 'all' : $this->branch_id,
         ]);
     }
 }

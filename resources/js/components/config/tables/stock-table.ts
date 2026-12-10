@@ -19,12 +19,6 @@ const columns: TableColumn[] = [
         className: 'w-[130px]',
     },
     {
-        label: 'Branch',
-        key: 'branch_name',
-        subKey: 'branch_code',
-        className: 'w-[82px]',
-    },
-    {
         label: 'Stock',
         key: 'current_stock_label',
         className: 'w-[72px] text-center',

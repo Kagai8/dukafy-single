@@ -57,7 +57,6 @@ class ProductCreateTest extends QaTestCase
     {
         $this->actingAs($this->admin)
             ->post(route('products.store'), $this->payload([
-                'opening_branch_id' => $this->warehouse->id,
                 'opening_quantity' => 24,
                 'opening_ack' => 1,
             ]))
@@ -67,7 +66,6 @@ class ProductCreateTest extends QaTestCase
 
         $stock = Stock::withoutGlobalScopes()
             ->where('product_id', $product->id)
-            ->where('branch_id', $this->warehouse->id)
             ->firstOrFail();
 
         $this->assertSame(24, (int) $stock->current_stock);
@@ -82,7 +80,6 @@ class ProductCreateTest extends QaTestCase
     {
         $this->actingAs($this->admin)
             ->post(route('products.store'), $this->payload([
-                'opening_branch_id' => $this->warehouse->id,
                 'opening_quantity' => 5,
             ]))
             ->assertSessionHasErrors('opening_ack');

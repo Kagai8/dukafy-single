@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Models\AdjustmentReason;
-use App\Models\BranchPaymentSetting;
 use App\Models\CardTransaction;
 use App\Models\CompanySetting;
 use App\Models\CreditTransaction;
@@ -14,7 +13,9 @@ use App\Models\CustomerReturnItem;
 use App\Models\Invoice;
 use App\Models\InvoiceItem;
 use App\Models\ManualTransaction;
+use App\Models\MpesaTransaction;
 use App\Models\Payment;
+use App\Models\PaymentSetting;
 use App\Models\Product;
 use App\Models\Sale;
 use App\Models\Stock;
@@ -28,8 +29,8 @@ use App\Support\SaleStock;
 use App\Support\StockLedger;
 use App\Support\Tax;
 use App\Support\ThermalPaper;
-use Barryvdh\DomPDF\Facade\Pdf;
-use Carbon\Carbon; // 🟢 NEW MODEL
+use Barryvdh\DomPDF\Facade\Pdf; // 🟢 NEW MODEL
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -37,6 +38,8 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
+use Maatwebsite\Excel\Concerns\FromCollection;
+use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Facades\Excel;
 
 class InvoiceController extends Controller
@@ -61,7 +64,8 @@ class InvoiceController extends Controller
                         $d->where('status', 'active');
                     }], 'balance');
             },
-            'user', 'branch', 'items.product', 'voidApprover', 'refunder',
+            'user', 'items.product', 'voidApprover', 'refunder',
+            'delivery:id,invoice_id,delivery_number,status',
         ]);
 
         if ($search) {
@@ -146,10 +150,9 @@ class InvoiceController extends Controller
                 'price' => (float) $offer->unitPriceFor((float) $product->retail_price),
             ] : null);
         });
-        $productStocks = Stock::select('product_id', 'branch_id', 'current_stock')
+        $productStocks = Stock::select('product_id', 'current_stock')
             ->get()
-            ->groupBy('product_id')
-            ->map(fn ($stocks) => $stocks->keyBy('branch_id')->map(fn ($stock) => (float) $stock->current_stock));
+            ->mapWithKeys(fn ($stock) => [(int) $stock->product_id => (float) $stock->current_stock]);
 
         $totalCount = Invoice::count();
         $filteredCount = $query->count();
@@ -170,12 +173,17 @@ class InvoiceController extends Controller
                 'customer_credit_limit' => $custLimit,
                 'customer_available_credit' => $custAvailable,
                 'user_name' => $invoice->user->name ?? 'System',
-                'branch_name' => $invoice->branch->name ?? 'N/A',
                 'total_amount' => $invoice->total_amount,
                 'paid_amount' => $invoice->paid_amount,
                 'balance_due' => $invoice->total_amount - $invoice->paid_amount,
                 'status' => $invoice->status,
                 'payment_status' => $invoice->payment_status,
+                'walk_in' => (bool) ($invoice->customer?->isSystemRecord() ?? false),
+                'delivery' => $invoice->delivery ? [
+                    'id' => $invoice->delivery->id,
+                    'number' => $invoice->delivery->delivery_number,
+                    'status' => $invoice->delivery->status,
+                ] : null,
                 'payment_arrangement' => $invoice->payment_arrangement,
                 'notes' => $invoice->notes,
                 'voided_at' => $invoice->voided_at ? $invoice->voided_at->format('Y-m-d H:i') : null,
@@ -234,7 +242,6 @@ class InvoiceController extends Controller
     {
         $invoice->load([
             'customer',
-            'branch',
             'user',
             'items.product',
             'payments.user',
@@ -253,6 +260,7 @@ class InvoiceController extends Controller
         $activeReturns = $returns->where('status', CustomerReturn::STATUS_ACTIVE);
 
         $customer = $invoice->customer;
+        $company = CompanySetting::active();
         $creditLimit = (float) ($customer->credit_limit ?? 0);
         $activeDebt = (float) CustomerDebt::where('customer_id', $invoice->customer_id)
             ->where('status', 'active')
@@ -266,6 +274,12 @@ class InvoiceController extends Controller
                 'due_date' => $invoice->due_date?->format('Y-m-d'),
                 'status' => $invoice->status,
                 'payment_status' => $invoice->payment_status,
+                'walk_in' => (bool) ($invoice->customer?->isSystemRecord() ?? false),
+                'delivery' => $invoice->delivery ? [
+                    'id' => $invoice->delivery->id,
+                    'number' => $invoice->delivery->delivery_number,
+                    'status' => $invoice->delivery->status,
+                ] : null,
                 'payment_arrangement' => $invoice->payment_arrangement,
                 'sub_total' => (float) $invoice->sub_total,
                 'tax_amount' => (float) $invoice->tax_amount,
@@ -275,10 +289,10 @@ class InvoiceController extends Controller
                 'balance_due' => (float) ($invoice->total_amount - $invoice->paid_amount),
                 'notes' => $invoice->notes,
                 'prepared_by' => $invoice->user->name ?? 'System',
-                'branch_name' => $invoice->branch->name ?? 'N/A',
-                'branch_address' => $invoice->branch->address ?? null,
-                'branch_phone' => $invoice->branch->phone ?? null,
-                'branch_email' => $invoice->branch->email ?? null,
+                'store_name' => $company?->name,
+                'store_address' => $company?->address,
+                'store_phone' => $company?->phone,
+                'store_email' => $company?->email,
                 'customer_id' => $invoice->customer_id,
                 'customer_name' => $customer->name ?? 'Unknown',
                 'customer_phone' => $customer->number ?? null,
@@ -354,10 +368,6 @@ class InvoiceController extends Controller
 
     public function store(Request $request)
     {
-        if (! Auth::user()->branchCanSell()) {
-            return back()->with('error', 'This branch is not set up to sell to customers.');
-        }
-
         $validated = $request->validate([
             'customer_id' => 'required|exists:customers,id',
             'invoice_date' => 'required|date',
@@ -394,9 +404,8 @@ class InvoiceController extends Controller
             $invoice->items()->saveMany($itemsToCreate);
 
             DB::commit();
-            // 🟢 NOTIFY BRANCH
-            $this->notifyBranch(
-                $invoice->branch_id,
+            // Notify the team
+            $this->notifyAllStaff(
                 'Draft Invoice Created',
                 "Invoice #{$invoiceNumber} created by ".Auth::user()->name.'. Status: Draft.',
                 route('invoices.index')
@@ -484,10 +493,6 @@ class InvoiceController extends Controller
      */
     public function post(Invoice $invoice)
     {
-        if (! Auth::user()->branchCanSell()) {
-            return back()->with('error', 'This branch is not set up to sell to customers.');
-        }
-
         if ($invoice->status !== 'draft') {
             return back()->with('error', 'Invoice is already posted.');
         }
@@ -515,7 +520,6 @@ class InvoiceController extends Controller
             foreach ($invoice->items as $item) {
                 SaleStock::sell(
                     $item->product,
-                    (int) $invoice->branch_id,
                     Quantity::normalize($item->quantity),
                     StockLedger::SALE,
                     $invoice,
@@ -565,7 +569,6 @@ class InvoiceController extends Controller
 
                     CustomerDebt::create([
                         'customer_id' => $invoice->customer_id,
-                        'branch_id' => $invoice->branch_id,
                         'user_id' => Auth::id(),
                         'source_type' => Invoice::class,
                         'source_id' => $invoice->id,
@@ -579,9 +582,8 @@ class InvoiceController extends Controller
             }
 
             DB::commit();
-            // 🟢 NOTIFY BRANCH
-            $this->notifyBranch(
-                $invoice->branch_id,
+            // Notify the team
+            $this->notifyAllStaff(
                 'Invoice Posted',
                 "Invoice #{$invoice->invoice_number} is now live. Stock deducted.",
                 route('invoices.index')
@@ -634,7 +636,6 @@ class InvoiceController extends Controller
             foreach ($invoice->items as $item) {
                 SaleStock::restore(
                     $item->product,
-                    (int) $invoice->branch_id,
                     Quantity::normalize($item->quantity),
                     StockLedger::SALE_VOID,
                     $invoice,
@@ -674,9 +675,8 @@ class InvoiceController extends Controller
             ]);
 
             DB::commit();
-            // 🟢 NOTIFY BRANCH
-            $this->notifyBranch(
-                $invoice->branch_id,
+            // Notify the team
+            $this->notifyAllStaff(
                 'Invoice Voided',
                 "Invoice #{$invoice->invoice_number} was VOIDED by ".Auth::user()->name.'. Stock returned.',
                 route('invoices.index')
@@ -735,7 +735,7 @@ class InvoiceController extends Controller
                 $date = $line['payment_date'];
                 $ref = $line['transaction_ref'] ?? null;
 
-                BranchPaymentSetting::assertEnabled((int) $invoice->branch_id, $method);
+                PaymentSetting::assertEnabled($method);
 
                 if ($remaining <= 0.009) {
                     break;
@@ -767,7 +767,7 @@ class InvoiceController extends Controller
                 if ($method === 'mpesa') {
                     // Claim the confirmed Daraja transaction so one receipt
                     // cannot be posted to two invoices.
-                    $childModel = \App\Models\MpesaTransaction::claimConfirmed((int) $invoice->branch_id, $ref, $tendered);
+                    $childModel = MpesaTransaction::claimConfirmed($ref, $tendered);
 
                     if (! $childModel) {
                         MoneyTrail::assertReferenceUnused($ref);
@@ -785,7 +785,7 @@ class InvoiceController extends Controller
                         'method_category' => $category, 'reference_no' => $ref, 'amount_tendered' => $tendered,
                     ]);
                 } elseif ($method === 'card') {
-                    $claimed = PesapalGateway::claim((int) $invoice->branch_id, $ref, $tendered);
+                    $claimed = PesapalGateway::claim($ref, $tendered);
 
                     if (($line['gateway'] ?? null) === PesapalGateway::PROVIDER && ! $claimed) {
                         throw new \RuntimeException('This card payment is not confirmed by Pesapal yet. Finish it on the card page, or record the card manually.');
@@ -813,7 +813,6 @@ class InvoiceController extends Controller
                     }
                     $debt = CustomerDebt::create([
                         'customer_id' => $customer->id,
-                        'branch_id' => $invoice->branch_id,
                         'user_id' => Auth::id(),
                         'source_type' => Invoice::class,
                         'source_id' => $invoice->id,
@@ -833,7 +832,6 @@ class InvoiceController extends Controller
                 }
 
                 $payment = Payment::create([
-                    'branch_id' => $invoice->branch_id,
                     'user_id' => Auth::id(),
                     'payment_group_id' => $groupId,
                     'payable_type' => Invoice::class,
@@ -850,7 +848,7 @@ class InvoiceController extends Controller
                     'payment_date' => $date,
                 ]);
 
-                if ($childModel instanceof \App\Models\MpesaTransaction) {
+                if ($childModel instanceof MpesaTransaction) {
                     $childModel->update(['payment_id' => $payment->id]);
                 }
 
@@ -894,14 +892,13 @@ class InvoiceController extends Controller
 
             DB::commit();
 
-            // 🟢 NOTIFY BRANCH
+            // Notify the team
             $paymentMessage = 'Payment of '.number_format($appliedTotal)." received for Invoice #{$invoice->invoice_number}.";
             if ($change > 0) {
                 $paymentMessage .= ' Change given: '.number_format($change);
             }
 
-            $this->notifyBranch(
-                $invoice->branch_id,
+            $this->notifyAllStaff(
                 'Payment Received',
                 $paymentMessage,
                 route('invoices.index')
@@ -964,7 +961,6 @@ class InvoiceController extends Controller
             foreach ($invoice->items as $item) {
                 SaleStock::restore(
                     $item->product,
-                    (int) $invoice->branch_id,
                     Quantity::normalize($item->quantity),
                     StockLedger::REFUND,
                     $invoice,
@@ -1029,9 +1025,8 @@ class InvoiceController extends Controller
             ]);
 
             DB::commit();
-            // 🟢 NOTIFY BRANCH
-            $this->notifyBranch(
-                $invoice->branch_id,
+            // Notify the team
+            $this->notifyAllStaff(
                 'Invoice Refunded',
                 'Refund of KSh '.number_format($refundAmount)." processed for Invoice #{$invoice->invoice_number} by ".Auth::user()->name,
                 route('invoices.index')
@@ -1050,7 +1045,7 @@ class InvoiceController extends Controller
     public function printReceipt(Invoice $invoice)
     {
         // Ensure we have the payment history loaded
-        $invoice->load(['customer', 'branch', 'user', 'items.product', 'payments']);
+        $invoice->load(['customer', 'user', 'items.product', 'payments']);
 
         $pdf = Pdf::loadView('invoices.receipt-pdf', compact('invoice'))
             ->setPaper('a5', 'portrait'); // A5 is standard for professional receipts (half A4)
@@ -1061,7 +1056,7 @@ class InvoiceController extends Controller
 
     public function thermalReceipt(Invoice $invoice)
     {
-        $invoice->load(['customer', 'branch', 'user', 'items.product', 'payments']);
+        $invoice->load(['customer', 'user', 'items.product', 'payments']);
 
         $pdf = Pdf::loadView('invoices.thermal-receipt', compact('invoice'))
             ->setPaper(ThermalPaper::size($invoice->items->count(), $invoice->payments->count() + 4), 'portrait');
@@ -1074,7 +1069,6 @@ class InvoiceController extends Controller
         // 🟢 LOAD EVERYTHING: Context, Items, Payments, and Audit Users
         $invoice->load([
             'customer',
-            'branch',
             'user',
             'items.product',
             'payments.user', // Load who took the payment
@@ -1090,9 +1084,9 @@ class InvoiceController extends Controller
 
     public function exportSingleExcel(Invoice $invoice)
     {
-        $invoice->load(['customer', 'branch', 'user', 'items.product']);
+        $invoice->load(['customer', 'user', 'items.product']);
 
-        return Excel::download(new class($invoice) implements \Maatwebsite\Excel\Concerns\FromCollection, \Maatwebsite\Excel\Concerns\WithHeadings
+        return Excel::download(new class($invoice) implements FromCollection, WithHeadings
         {
             protected $invoice;
 
@@ -1121,7 +1115,7 @@ class InvoiceController extends Controller
     public function bulkExportPDF($ids)
     {
         $idArray = explode(',', $ids);
-        $invoices = Invoice::whereIn('id', $idArray)->with(['customer', 'branch', 'user'])->withCount('items')->latest()->get();
+        $invoices = Invoice::whereIn('id', $idArray)->with(['customer', 'user'])->withCount('items')->latest()->get();
         if ($invoices->isEmpty()) {
             return back()->with('error', 'No invoices selected.');
         }
@@ -1133,12 +1127,12 @@ class InvoiceController extends Controller
     public function bulkExportExcel($ids)
     {
         $idArray = explode(',', $ids);
-        $invoices = Invoice::whereIn('id', $idArray)->with(['customer', 'branch', 'user'])->withCount('items')->latest()->get();
+        $invoices = Invoice::whereIn('id', $idArray)->with(['customer', 'user'])->withCount('items')->latest()->get();
         if ($invoices->isEmpty()) {
             return back()->with('error', 'No invoices selected.');
         }
 
-        return Excel::download(new class($invoices) implements \Maatwebsite\Excel\Concerns\FromCollection, \Maatwebsite\Excel\Concerns\WithHeadings
+        return Excel::download(new class($invoices) implements FromCollection, WithHeadings
         {
             protected $invoices;
 
@@ -1149,12 +1143,12 @@ class InvoiceController extends Controller
 
             public function collection()
             {
-                return $this->invoices->map(fn ($inv) => [$inv->id, $inv->invoice_number, $inv->customer->name, $inv->branch->name, $inv->total_amount, $inv->paid_amount, Str::upper($inv->status), $inv->invoice_date->format('Y-m-d'), $inv->user->name]);
+                return $this->invoices->map(fn ($inv) => [$inv->id, $inv->invoice_number, $inv->customer->name, $inv->total_amount, $inv->paid_amount, Str::upper($inv->status), $inv->invoice_date->format('Y-m-d'), $inv->user->name]);
             }
 
             public function headings(): array
             {
-                return ['ID', 'Invoice #', 'Customer', 'Branch', 'Total', 'Paid', 'Status', 'Date', 'Created By'];
+                return ['ID', 'Invoice #', 'Customer', 'Total', 'Paid', 'Status', 'Date', 'Created By'];
             }
         }, 'invoices_register.xlsx');
     }

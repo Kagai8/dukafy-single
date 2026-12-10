@@ -2,23 +2,20 @@
 
 namespace Tests\Feature\Qa;
 
-use App\Models\BranchPaymentSetting;
 use App\Models\MpesaTransaction;
 use App\Models\PaymentAttempt;
-use App\Models\User;
-use Illuminate\Support\Facades\Hash;
+use App\Models\PaymentSetting;
 use Illuminate\Support\Facades\Http;
 
 /**
- * QA: STK push and callbacks follow the branch's saved setting and never leak
- * a payment across branches.
+ * QA: STK push and callbacks follow the store's saved setting and never leak
+ * a payment between stores.
  */
 class MpesaFlowTest extends QaTestCase
 {
-    private function mpesaSetting(array $overrides = []): BranchPaymentSetting
+    private function mpesaSetting(array $overrides = []): PaymentSetting
     {
-        return BranchPaymentSetting::create(array_merge([
-            'branch_id' => $this->admin->branch_id,
+        return PaymentSetting::create(array_merge([
             'method' => 'mpesa',
             'provider' => 'mpesa',
             'type' => 'paybill',
@@ -71,7 +68,7 @@ class MpesaFlowTest extends QaTestCase
 
     public function test_stk_push_uses_the_paybill_setting_and_creates_a_pending_transaction(): void
     {
-        $this->mpesaSetting();
+        $setting = $this->mpesaSetting();
         $this->fakeDaraja();
 
         $this->actingAs($this->admin)
@@ -94,7 +91,7 @@ class MpesaFlowTest extends QaTestCase
         $attempt = PaymentAttempt::firstOrFail();
         $this->assertSame('pending', $attempt->status);
         $this->assertSame('CHK-QA-1', $attempt->checkout_request_id);
-        $this->assertSame($this->admin->branch_id, $attempt->branch_id);
+        $this->assertSame($setting->id, (int) $attempt->payment_setting_id);
 
         Http::assertSent(function ($request) {
             if (! str_contains($request->url(), '/mpesa/stkpush/v1/processrequest')) {
@@ -123,7 +120,7 @@ class MpesaFlowTest extends QaTestCase
             ->assertStatus(400)
             ->assertJsonPath(
                 'error',
-                "Safaricom cannot reach this branch's M-Pesa callback URL because it is not HTTPS. Set a public HTTPS Callback URL in Settings → Payments → M-Pesa.",
+                "Safaricom cannot reach this store's M-Pesa callback URL because it is not HTTPS. Set a public HTTPS Callback URL in Settings → Payments → M-Pesa.",
             );
 
         Http::assertNothingSent();
@@ -177,20 +174,20 @@ class MpesaFlowTest extends QaTestCase
 
             return $request['TransactionType'] === 'CustomerBuyGoodsOnline'
                 && $request['PartyB'] === '400200'
-                && $request['AccountReference'] === 'POS-'.$this->admin->branch_id;
+                && $request['AccountReference'] === 'POS';
         });
 
         $this->assertSame('buy_goods', MpesaTransaction::firstOrFail()->transaction_type);
     }
 
-    public function test_stk_push_is_refused_when_mpesa_is_off_at_the_branch(): void
+    public function test_stk_push_is_refused_when_mpesa_is_switched_off(): void
     {
         Http::fake();
 
         $this->actingAs($this->admin)
             ->postJson(route('mpesa.stk-push'), ['phone' => '0722988486', 'amount' => 2])
             ->assertStatus(400)
-            ->assertJsonPath('error', 'M-Pesa is not enabled for this branch. Configure it in Payment Settings.');
+            ->assertJsonPath('error', 'M-Pesa is not enabled. Configure it in Payment Settings.');
 
         $this->mpesaSetting(['is_active' => false]);
 
@@ -205,12 +202,6 @@ class MpesaFlowTest extends QaTestCase
     {
         $owner = $this->mpesaSetting();
 
-        $stranger = $this->mpesaSetting([
-            'branch_id' => $this->branch->id,
-            'business_number' => '600600',
-            'account_number' => 'OTHER',
-        ]);
-
         $transaction = MpesaTransaction::create([
             'msisdn' => '254722988486',
             'business_shortcode' => '174379',
@@ -220,8 +211,7 @@ class MpesaFlowTest extends QaTestCase
             'checkout_request_id' => 'CHK-OWNED',
         ]);
         $attempt = PaymentAttempt::create([
-            'branch_id' => $this->admin->branch_id,
-            'branch_payment_setting_id' => $owner->id,
+            'payment_setting_id' => $owner->id,
             'method' => 'mpesa',
             'provider' => 'mpesa',
             'amount' => 2,
@@ -231,10 +221,10 @@ class MpesaFlowTest extends QaTestCase
             'checkout_request_id' => 'CHK-OWNED',
         ]);
 
-        $this->postJson('/mpesa/callback/'.$stranger->webhook_token, $this->callbackPayload('CHK-OWNED'))
-            ->assertOk();
+        $this->postJson('/mpesa/callback/not-a-real-token', $this->callbackPayload('CHK-OWNED'))
+            ->assertStatus(401);
 
-        $this->assertSame('PENDING', $transaction->fresh()->status, 'A foreign callback must not settle the payment.');
+        $this->assertSame('PENDING', $transaction->fresh()->status, 'An unknown token must not settle the payment.');
         $this->assertSame('pending', $attempt->fresh()->status);
 
         $this->postJson('/mpesa/callback/'.$owner->webhook_token, $this->callbackPayload('CHK-OWNED'))
@@ -295,7 +285,6 @@ class MpesaFlowTest extends QaTestCase
         $transaction->forceFill(['created_at' => now()->subSeconds(15)])->save();
 
         PaymentAttempt::create([
-            'branch_id' => $this->admin->branch_id,
             'method' => 'mpesa',
             'provider' => 'mpesa',
             'amount' => 2,
@@ -399,47 +388,5 @@ class MpesaFlowTest extends QaTestCase
             ->assertJsonPath('status', 'PENDING');
 
         Http::assertNothingSent();
-    }
-
-    public function test_status_and_verify_are_scoped_to_the_users_branch(): void
-    {
-        $this->mpesaSetting();
-
-        MpesaTransaction::create([
-            'msisdn' => '254722988486',
-            'business_shortcode' => '174379',
-            'transaction_type' => 'paybill',
-            'amount' => 2,
-            'status' => 'COMPLETED',
-            'transaction_code' => 'QARCP777',
-            'checkout_request_id' => 'CHK-SCOPED',
-        ]);
-
-        $outsider = User::create([
-            'name' => 'QA Outsider',
-            'email' => 'qa.outsider@example.test',
-            'password' => Hash::make('password'),
-            'branch_id' => $this->branch->id,
-        ]);
-
-        $this->actingAs($outsider)
-            ->getJson(route('mpesa.status', 'CHK-SCOPED'))
-            ->assertOk()
-            ->assertJsonPath('status', 'PENDING');
-
-        $this->actingAs($outsider)
-            ->postJson(route('mpesa.verify'), ['phone' => '0722988486', 'amount' => 2])
-            ->assertNotFound();
-
-        $this->actingAs($this->admin)
-            ->getJson(route('mpesa.status', 'CHK-SCOPED'))
-            ->assertOk()
-            ->assertJsonPath('status', 'COMPLETED')
-            ->assertJsonPath('transaction_code', 'QARCP777');
-
-        $this->actingAs($this->admin)
-            ->postJson(route('mpesa.verify'), ['phone' => '0722988486', 'amount' => 2])
-            ->assertOk()
-            ->assertJsonPath('data.transaction_code', 'QARCP777');
     }
 }

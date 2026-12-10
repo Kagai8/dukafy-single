@@ -27,12 +27,6 @@ export const ValuationTableConfig = {
             sortable: true,
         },
         {
-            label: 'Branch',
-            key: 'branch.name',
-            className: 'p-4 border text-sm',
-            sortable: true,
-        },
-        {
             label: 'Category',
             key: 'product.category.name',
             className: 'p-4 border text-sm',

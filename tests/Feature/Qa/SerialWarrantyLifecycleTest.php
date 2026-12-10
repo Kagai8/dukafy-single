@@ -32,7 +32,6 @@ class SerialWarrantyLifecycleTest extends QaTestCase
                 'tracks_serial' => 1,
                 'warranty_type' => 'store',
                 'warranty_months' => 12,
-                'opening_branch_id' => $this->warehouse->id,
                 'opening_quantity' => 3,
                 'opening_serials' => ['IMEI-QA-0001', 'IMEI-QA-0002', 'IMEI-QA-0003'],
                 'opening_ack' => 1,
@@ -76,7 +75,6 @@ class SerialWarrantyLifecycleTest extends QaTestCase
                 'tracks_serial' => 1,
                 'warranty_type' => 'store',
                 'warranty_months' => 12,
-                'opening_branch_id' => $this->warehouse->id,
                 'opening_quantity' => 2,
                 'opening_serials' => ['IMEI-SHORT-1'],
                 'opening_ack' => 1,
@@ -101,7 +99,6 @@ class SerialWarrantyLifecycleTest extends QaTestCase
                 'tracks_serial' => 1,
                 'warranty_type' => 'store',
                 'warranty_months' => 12,
-                'opening_branch_id' => $this->warehouse->id,
                 'opening_quantity' => 1,
                 'opening_serials' => ['IMEI-QA-0001'],
                 'opening_ack' => 1,
@@ -138,10 +135,9 @@ class SerialWarrantyLifecycleTest extends QaTestCase
         $product = $this->createSerialProduct();
         $sale = $this->sellOne($product, 'IMEI-QA-0002');
         $item = $sale->items()->firstOrFail();
-        $before = $this->qty($product, $this->warehouse);
+        $before = $this->qty($product);
 
         $this->actingAs($this->admin)->post(route('returns.store'), [
-            'branch_id' => $this->warehouse->id,
             'customer_id' => $this->walkIn->id,
             'source_type' => 'pos',
             'source_id' => $sale->id,
@@ -158,7 +154,6 @@ class SerialWarrantyLifecycleTest extends QaTestCase
         ])->assertSessionHasErrors('items');
 
         $this->actingAs($this->admin)->post(route('returns.store'), [
-            'branch_id' => $this->warehouse->id,
             'customer_id' => $this->walkIn->id,
             'source_type' => 'pos',
             'source_id' => $sale->id,
@@ -176,7 +171,7 @@ class SerialWarrantyLifecycleTest extends QaTestCase
 
         $unit = StockSerial::where('serial_no', 'IMEI-QA-0002')->firstOrFail();
         $this->assertSame(StockSerial::STATUS_IN_STOCK, $unit->status);
-        $this->assertSame($before + 1, $this->qty($product, $this->warehouse));
+        $this->assertSame($before + 1, $this->qty($product));
 
         $returnItem = CustomerReturnItem::latest('id')->firstOrFail();
         $this->assertSame(['IMEI-QA-0002'], $returnItem->serials);
@@ -211,7 +206,7 @@ class SerialWarrantyLifecycleTest extends QaTestCase
         $sale = $this->sellOne($product, 'IMEI-QA-0001');
         $original = StockSerial::where('serial_no', 'IMEI-QA-0001')->firstOrFail();
         $spare = StockSerial::where('serial_no', 'IMEI-QA-0002')->firstOrFail();
-        $before = $this->qty($product, $this->warehouse);
+        $before = $this->qty($product);
 
         $this->actingAs($this->admin)->post(route('warranty.store'), [
             'serial' => 'IMEI-QA-0001',
@@ -229,7 +224,7 @@ class SerialWarrantyLifecycleTest extends QaTestCase
         $replacement = $spare->fresh();
         $this->assertSame(StockSerial::STATUS_SOLD, $replacement->status);
         $this->assertEquals($original->warranty_expires_at?->toDateTimeString(), $replacement->warranty_expires_at?->toDateTimeString());
-        $this->assertSame($before - 1, $this->qty($product, $this->warehouse));
+        $this->assertSame($before - 1, $this->qty($product));
     }
 
     public function test_replacement_cost_is_deducted_in_reports_without_revenue(): void

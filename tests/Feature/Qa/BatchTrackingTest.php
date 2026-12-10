@@ -16,11 +16,10 @@ class BatchTrackingTest extends QaTestCase
     {
         $product = $this->makeProduct('QA Batch Milk', 120, 100, 80);
         $product->update(['tracks_batch' => true]);
-        $this->stockAt($product, $this->warehouse, 0);
+        $this->stockAt($product, 0);
 
         $this->actingAs($this->admin)->post(route('purchase-orders.store'), [
             'supplier_id' => $this->supplier->id,
-            'branch_id' => $this->warehouse->id,
             'order_date' => now()->toDateString(),
             'items' => [['product_id' => $product->id, 'quantity' => 10, 'cost' => 80]],
         ])->assertRedirect();
@@ -47,13 +46,12 @@ class BatchTrackingTest extends QaTestCase
 
         $lot = StockLot::withoutGlobalScopes()
             ->where('product_id', $product->id)
-            ->where('branch_id', $this->warehouse->id)
             ->firstOrFail();
 
         $this->assertSame('LOT-MILK-01', $lot->batch_no);
         $this->assertSame($expiry, $lot->expiry_date->toDateString());
         $this->assertSame(10.0, (float) $lot->quantity_remaining);
-        $this->assertSame(10, $this->qty($product, $this->warehouse));
+        $this->assertSame(10, $this->qty($product));
     }
 
     public function test_selling_consumes_the_soonest_expiry_lot_first(): void
@@ -65,13 +63,13 @@ class BatchTrackingTest extends QaTestCase
         $later = now()->addMonths(3)->toDateString();
 
         StockLedger::post(
-            $product->id, $this->warehouse->id, 5,
+            $product->id, 5,
             StockLedger::PURCHASE_RECEIPT,
             userId: $this->admin->id,
             batchNo: 'LOT-SOON', expiryDate: $soon,
         );
         StockLedger::post(
-            $product->id, $this->warehouse->id, 5,
+            $product->id, 5,
             StockLedger::PURCHASE_RECEIPT,
             userId: $this->admin->id,
             batchNo: 'LOT-LATER', expiryDate: $later,
@@ -90,7 +88,6 @@ class BatchTrackingTest extends QaTestCase
 
         $lots = StockLot::withoutGlobalScopes()
             ->where('product_id', $product->id)
-            ->where('branch_id', $this->warehouse->id)
             ->get();
 
         $this->assertNull(
@@ -101,6 +98,6 @@ class BatchTrackingTest extends QaTestCase
         $remaining = $lots->firstWhere('batch_no', 'LOT-LATER');
         $this->assertNotNull($remaining);
         $this->assertSame(4.0, (float) $remaining->quantity_remaining);
-        $this->assertSame(4, $this->qty($product, $this->warehouse));
+        $this->assertSame(4, $this->qty($product));
     }
 }

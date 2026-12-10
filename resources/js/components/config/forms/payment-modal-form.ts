@@ -88,15 +88,6 @@ export const PaymentFormConfig = {
                     disabled: true,
                 },
                 {
-                    id: 'branch',
-                    key: 'branch_name',
-                    name: 'branch_name',
-                    label: 'Received At (Branch)',
-                    type: 'text',
-                    colSpan: 1,
-                    disabled: true,
-                },
-                {
                     id: 'user',
                     key: 'user_name',
                     name: 'user_name',

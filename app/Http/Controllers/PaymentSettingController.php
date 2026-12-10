@@ -2,33 +2,29 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\BranchDrawerSetting;
-use App\Models\BranchPaymentSetting;
+use App\Models\CompanySetting;
+use App\Models\DrawerSetting;
+use App\Models\PaymentSetting;
 use App\Support\PesapalGateway;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 
-class BranchPaymentSettingController extends Controller
+class PaymentSettingController extends Controller
 {
     /**
-     * Display this branch's payment methods. Secrets never leave the server.
+     * Display the store's payment methods. Secrets never leave the server.
      */
     public function index()
     {
-        $user = Auth::user();
-
-        $settings = BranchPaymentSetting::where('branch_id', $user->branch_id)
+        $settings = PaymentSetting::query()
             ->orderByRaw("CASE method WHEN 'cash' THEN 0 WHEN 'card' THEN 1 WHEN 'mpesa' THEN 2 ELSE 3 END")
             ->get()
-            ->map(fn (BranchPaymentSetting $setting) => $this->present($setting));
+            ->map(fn (PaymentSetting $setting) => $this->present($setting));
 
-        $drawer = BranchDrawerSetting::query()
-            ->where('branch_id', $user->branch_id)
-            ->first();
+        $drawer = DrawerSetting::query()->first();
 
         return Inertia::render('payment-settings/index', [
             'settings' => $settings,
@@ -43,23 +39,18 @@ class BranchPaymentSettingController extends Controller
                 'last_tested_at' => null,
                 'last_test_status' => null,
             ],
-            'branch' => [
-                'id' => $user->branch_id,
-                'name' => $user->branch->name ?? 'This branch',
+            'store' => [
+                'name' => CompanySetting::active()?->name ?? 'This store',
             ],
         ]);
     }
 
     /**
-     * Create or update this branch's configuration for one method.
+     * Create or update the store's configuration for one method.
      */
     public function store(Request $request)
     {
-        $user = Auth::user();
-
-        $existing = BranchPaymentSetting::where('branch_id', $user->branch_id)
-            ->where('method', $request->input('method'))
-            ->first();
+        $existing = PaymentSetting::where('method', $request->input('method'))->first();
 
         $validated = $this->validated($request, creating: ! $existing);
 
@@ -76,8 +67,8 @@ class BranchPaymentSettingController extends Controller
 
         $attributes = $this->attributes($validated, $existing?->credentials ?? []);
 
-        $setting = BranchPaymentSetting::updateOrCreate(
-            ['branch_id' => $user->branch_id, 'method' => $validated['method']],
+        $setting = PaymentSetting::updateOrCreate(
+            ['method' => $validated['method']],
             $attributes,
         );
 
@@ -100,7 +91,7 @@ class BranchPaymentSettingController extends Controller
 
     public function update(Request $request, int $id)
     {
-        $setting = $this->scopedSetting($id);
+        $setting = PaymentSetting::findOrFail($id);
 
         $validated = $this->validated($request, creating: false);
 
@@ -132,7 +123,7 @@ class BranchPaymentSettingController extends Controller
      */
     public function test(int $id)
     {
-        $setting = $this->scopedSetting($id);
+        $setting = PaymentSetting::findOrFail($id);
 
         [$ok, $message] = match ($setting->method) {
             'cash' => [true, 'Cash is always available at the till.'],
@@ -154,7 +145,7 @@ class BranchPaymentSettingController extends Controller
      */
     public function rotateWebhook(int $id)
     {
-        $setting = $this->scopedSetting($id);
+        $setting = PaymentSetting::findOrFail($id);
 
         if ($setting->method !== 'mpesa' && ! $setting->isPesapal()) {
             return back()->with('error', 'Only M-Pesa and Pesapal card use a callback URL.');
@@ -172,7 +163,7 @@ class BranchPaymentSettingController extends Controller
      */
     public function toggleActive(int $id)
     {
-        $setting = $this->scopedSetting($id);
+        $setting = PaymentSetting::findOrFail($id);
         $next = ! $setting->is_active;
 
         if ($next && $setting->method === 'mpesa') {
@@ -203,16 +194,9 @@ class BranchPaymentSettingController extends Controller
 
     public function destroy(int $id)
     {
-        $this->scopedSetting($id)->delete();
+        PaymentSetting::findOrFail($id)->delete();
 
         return back()->with('success', 'Payment method removed.');
-    }
-
-    private function scopedSetting(int $id): BranchPaymentSetting
-    {
-        return BranchPaymentSetting::where('branch_id', Auth::user()->branch_id)
-            ->whereKey($id)
-            ->firstOrFail();
     }
 
     /**
@@ -367,7 +351,7 @@ class BranchPaymentSettingController extends Controller
     /**
      * @return array{0: bool, 1: string}
      */
-    private function testMpesa(BranchPaymentSetting $setting): array
+    private function testMpesa(PaymentSetting $setting): array
     {
         $key = $setting->getCredential('consumer_key');
         $secret = $setting->getCredential('consumer_secret');
@@ -410,7 +394,7 @@ class BranchPaymentSettingController extends Controller
      *
      * @return array{0: bool, 1: string}
      */
-    private function testCard(BranchPaymentSetting $setting): array
+    private function testCard(PaymentSetting $setting): array
     {
         if ($setting->isPesapal()) {
             $token = PesapalGateway::token($setting);
@@ -467,7 +451,7 @@ class BranchPaymentSettingController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function present(BranchPaymentSetting $setting): array
+    private function present(PaymentSetting $setting): array
     {
         $data = $setting->toClientArray();
         $credentials = $setting->credentials;

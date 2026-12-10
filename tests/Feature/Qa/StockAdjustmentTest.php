@@ -5,6 +5,7 @@ namespace Tests\Feature\Qa;
 use App\Models\Stock;
 use App\Models\StockAdjustment;
 use App\Models\StockAdjustmentRequest;
+use App\Models\User;
 
 /**
  * QA: direct stock adjustments and the request/approval workflow that feeds them.
@@ -15,7 +16,6 @@ class StockAdjustmentTest extends QaTestCase
     {
         return Stock::withoutGlobalScopes()
             ->where('product_id', $this->productA->id)
-            ->where('branch_id', $this->warehouse->id)
             ->value('id');
     }
 
@@ -38,7 +38,6 @@ class StockAdjustmentTest extends QaTestCase
     private function requestAdjustment(int $quantity, ?string $notes = null): StockAdjustmentRequest
     {
         $payload = [
-            'branch_id' => $this->warehouse->id,
             'product_id' => $this->productA->id,
             'adjustment_reason_id' => $this->reasonId('Damaged'),
             'quantity' => $quantity,
@@ -57,11 +56,11 @@ class StockAdjustmentTest extends QaTestCase
 
     public function test_adjustment_in_adds_to_the_current_stock(): void
     {
-        $before = $this->qty($this->productA, $this->warehouse);
+        $before = $this->qty($this->productA);
 
         $this->adjust('in', 15);
 
-        $this->assertSame($before + 15, $this->qty($this->productA, $this->warehouse));
+        $this->assertSame($before + 15, $this->qty($this->productA));
 
         $log = StockAdjustment::withoutGlobalScopes()->latest('id')->firstOrFail();
         $this->assertSame('in', $log->type);
@@ -71,27 +70,27 @@ class StockAdjustmentTest extends QaTestCase
 
     public function test_adjustment_out_removes_from_the_current_stock(): void
     {
-        $before = $this->qty($this->productA, $this->warehouse);
+        $before = $this->qty($this->productA);
 
         $this->adjust('out', 15);
 
-        $this->assertSame($before - 15, $this->qty($this->productA, $this->warehouse));
+        $this->assertSame($before - 15, $this->qty($this->productA));
     }
 
     public function test_adjustment_without_notes_still_succeeds(): void
     {
         // Regression: notes is nullable, so omitting it must not abort the request.
-        $before = $this->qty($this->productA, $this->warehouse);
+        $before = $this->qty($this->productA);
 
         $this->adjust('in', 3);
 
-        $this->assertSame($before + 3, $this->qty($this->productA, $this->warehouse));
+        $this->assertSame($before + 3, $this->qty($this->productA));
         $this->assertNull(StockAdjustment::withoutGlobalScopes()->latest('id')->firstOrFail()->notes);
     }
 
     public function test_adjustment_out_beyond_stock_is_blocked(): void
     {
-        $before = $this->qty($this->productA, $this->warehouse);
+        $before = $this->qty($this->productA);
 
         $this->actingAs($this->admin)
             ->post(route('stock-adjustments.store'), [
@@ -102,7 +101,7 @@ class StockAdjustmentTest extends QaTestCase
             ])
             ->assertSessionHas('error');
 
-        $this->assertSame($before, $this->qty($this->productA, $this->warehouse), 'A blocked adjustment must not touch stock.');
+        $this->assertSame($before, $this->qty($this->productA), 'A blocked adjustment must not touch stock.');
         $this->assertSame(0, StockAdjustment::withoutGlobalScopes()->count());
     }
 
@@ -118,13 +117,13 @@ class StockAdjustmentTest extends QaTestCase
 
     public function test_request_is_created_as_draft_without_moving_stock(): void
     {
-        $before = $this->qty($this->productA, $this->warehouse);
+        $before = $this->qty($this->productA);
 
         $request = $this->requestAdjustment(10);
 
         $this->assertSame('draft', $request->status);
         $this->assertSame('in', $request->type);
-        $this->assertSame($before, $this->qty($this->productA, $this->warehouse));
+        $this->assertSame($before, $this->qty($this->productA));
     }
 
     public function test_request_submission_moves_it_to_pending_approval(): void
@@ -140,7 +139,7 @@ class StockAdjustmentTest extends QaTestCase
 
     public function test_approving_a_request_applies_the_stock_change(): void
     {
-        $before = $this->qty($this->productA, $this->warehouse);
+        $before = $this->qty($this->productA);
 
         $request = $this->requestAdjustment(10);
         $this->actingAs($this->admin)->post(route('stock-adjustment-requests.submit', $request));
@@ -149,12 +148,12 @@ class StockAdjustmentTest extends QaTestCase
         $request->refresh();
         $this->assertSame('approved', $request->status);
         $this->assertNotNull($request->approved_at);
-        $this->assertSame($before + 10, $this->qty($this->productA, $this->warehouse), 'Approval applies the adjustment.');
+        $this->assertSame($before + 10, $this->qty($this->productA), 'Approval applies the adjustment.');
     }
 
     public function test_negative_request_becomes_an_outbound_adjustment(): void
     {
-        $before = $this->qty($this->productA, $this->warehouse);
+        $before = $this->qty($this->productA);
 
         $request = $this->requestAdjustment(-5);
         $this->assertSame('out', $request->type);
@@ -163,7 +162,7 @@ class StockAdjustmentTest extends QaTestCase
         $this->actingAs($this->admin)->post(route('stock-adjustment-requests.submit', $request));
         $this->actingAs($this->admin)->post(route('stock-adjustment-requests.approve', $request->fresh()));
 
-        $this->assertSame($before - 5, $this->qty($this->productA, $this->warehouse));
+        $this->assertSame($before - 5, $this->qty($this->productA));
     }
 
     public function test_approving_twice_does_not_double_apply(): void
@@ -172,18 +171,18 @@ class StockAdjustmentTest extends QaTestCase
         $this->actingAs($this->admin)->post(route('stock-adjustment-requests.submit', $request));
         $this->actingAs($this->admin)->post(route('stock-adjustment-requests.approve', $request->fresh()));
 
-        $after = $this->qty($this->productA, $this->warehouse);
+        $after = $this->qty($this->productA);
 
         $this->actingAs($this->admin)
             ->post(route('stock-adjustment-requests.approve', $request->fresh()))
             ->assertSessionHas('error');
 
-        $this->assertSame($after, $this->qty($this->productA, $this->warehouse));
+        $this->assertSame($after, $this->qty($this->productA));
     }
 
     public function test_draft_request_cannot_be_approved_directly(): void
     {
-        $before = $this->qty($this->productA, $this->warehouse);
+        $before = $this->qty($this->productA);
 
         $request = $this->requestAdjustment(10);
 
@@ -192,19 +191,19 @@ class StockAdjustmentTest extends QaTestCase
             ->assertSessionHas('error');
 
         $this->assertSame('draft', $request->fresh()->status);
-        $this->assertSame($before, $this->qty($this->productA, $this->warehouse));
+        $this->assertSame($before, $this->qty($this->productA));
     }
 
     public function test_rejecting_a_request_leaves_stock_untouched(): void
     {
-        $before = $this->qty($this->productA, $this->warehouse);
+        $before = $this->qty($this->productA);
 
         $request = $this->requestAdjustment(10);
         $this->actingAs($this->admin)->post(route('stock-adjustment-requests.submit', $request));
         $this->actingAs($this->admin)->post(route('stock-adjustment-requests.reject', $request->fresh()));
 
         $this->assertSame('rejected', $request->fresh()->status);
-        $this->assertSame($before, $this->qty($this->productA, $this->warehouse));
+        $this->assertSame($before, $this->qty($this->productA));
     }
 
     public function test_approval_requires_the_approve_permission(): void
@@ -212,7 +211,7 @@ class StockAdjustmentTest extends QaTestCase
         $request = $this->requestAdjustment(10);
         $this->actingAs($this->admin)->post(route('stock-adjustment-requests.submit', $request));
 
-        $clerk = \App\Models\User::factory()->create(['branch_id' => $this->warehouse->id]);
+        $clerk = User::factory()->create();
         $clerk->givePermissionTo([
             'access-manual-adjustments',
             'view-stock-adjustment-request',
@@ -220,7 +219,7 @@ class StockAdjustmentTest extends QaTestCase
             'edit-stock-adjustment-request',
         ]);
 
-        $before = $this->qty($this->productA, $this->warehouse);
+        $before = $this->qty($this->productA);
 
         $this->actingAs($clerk)
             ->post(route('stock-adjustment-requests.approve', $request->fresh()))
@@ -231,7 +230,7 @@ class StockAdjustmentTest extends QaTestCase
             ->assertForbidden();
 
         $this->assertSame('pending_approval', $request->fresh()->status);
-        $this->assertSame($before, $this->qty($this->productA, $this->warehouse));
+        $this->assertSame($before, $this->qty($this->productA));
     }
 
     public function test_draft_update_cannot_deduct_more_than_is_in_stock(): void
@@ -240,7 +239,6 @@ class StockAdjustmentTest extends QaTestCase
 
         $this->actingAs($this->admin)
             ->put(route('stock-adjustment-requests.update', $request), [
-                'branch_id' => $this->warehouse->id,
                 'product_id' => $this->productA->id,
                 'adjustment_reason_id' => $this->reasonId('Damaged'),
                 'quantity' => -9999,

@@ -182,7 +182,6 @@ interface ProductForm {
     main_image_cleared: boolean;
 
     // Opening stock (create only)
-    opening_branch_id: string;
     opening_quantity: number;
     opening_serials: string[];
     opening_ack: boolean;
@@ -224,7 +223,6 @@ type LookupData = {
     brands: Array<{ id: number; name: string }>;
     units: Array<{ id: number; name: string }>;
     suppliers: Array<{ id: number; name: string }>;
-    branches: Array<{ id: number; name: string }>;
 };
 
 interface IndexProps {
@@ -236,8 +234,6 @@ interface IndexProps {
     recipeOptions: Array<{ id: number; name: string; unit: string | null }>;
     tax: TaxSettings;
     taxClasses: TaxClassOption[];
-    defaultBranchId: number | null;
-    branchLocked: boolean;
     stats: {
         total: number;
         active: number;
@@ -270,8 +266,6 @@ export default function Index({
     recipeOptions,
     tax,
     taxClasses,
-    defaultBranchId,
-    branchLocked,
     stats,
     discounts,
     discountStats,
@@ -520,7 +514,6 @@ export default function Index({
             existing_multi_images: [],
             main_image_cleared: false,
 
-            opening_branch_id: defaultBranchId ? String(defaultBranchId) : '',
             opening_quantity: 0,
             opening_serials: [],
             opening_ack: false,
@@ -814,7 +807,6 @@ export default function Index({
                         tax_class: product.tax_class ?? '',
 
                         // Opening stock is locked after creation
-                        opening_branch_id: '',
                         opening_quantity: 0,
                         opening_serials: [],
                         opening_ack: false,
@@ -868,9 +860,6 @@ export default function Index({
                 new_multi_images: [],
                 existing_multi_images: [],
                 main_image_cleared: false,
-                opening_branch_id: defaultBranchId
-                    ? String(defaultBranchId)
-                    : '',
                 opening_quantity: 0,
                 opening_serials: [],
                 opening_ack: false,
@@ -1168,7 +1157,6 @@ export default function Index({
                             existingMainImage={
                                 selectedProduct?.main_image ?? null
                             }
-                            branchLocked={branchLocked}
                         />
                     }
                 />

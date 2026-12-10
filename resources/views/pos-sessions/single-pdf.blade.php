@@ -1,4 +1,4 @@
-<x-pdf-layout doc-title="Shift Closure" :doc-ref="'#' . str_pad($posSession->id, 6, '0', STR_PAD_LEFT)" :branch="$posSession->branch" footer-note="Thank you for your business!" :show-meta="true">
+<x-pdf-layout doc-title="Shift Closure" :doc-ref="'#' . str_pad($posSession->id, 6, '0', STR_PAD_LEFT)" footer-note="Thank you for your business!" :show-meta="true">
     <x-slot:styles>
         table.data { width: 100%; border-collapse: collapse; font-size: 11px; }
         table.data td { padding: 6px; border-bottom: 1px solid #eee; }
@@ -27,10 +27,6 @@
             <td>{{ $posSession->start_time->format('d M Y, H:i') }}</td>
             <td class="text-bold">Closed:</td>
             <td>{{ $posSession->end_time ? $posSession->end_time->format('d M Y, H:i') : 'ACTIVE' }}</td>
-        </tr>
-        <tr>
-            <td class="text-bold">Branch:</td>
-            <td colspan="3">{{ strtoupper($posSession->branch->name ?? '—') }}</td>
         </tr>
     </table>
 

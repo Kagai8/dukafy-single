@@ -36,7 +36,6 @@ interface Sale {
     created_at: string;
     created_at_formatted: string;
     customer_name: string;
-    branch_name: string;
     user_name: string;
     source_type_label: string;
     total_amount: number;

@@ -14,7 +14,7 @@ use Illuminate\Database\Eloquent\Model;
  *    dishes; the tree is walked recursively and returns add everything back.
  *  - Add-on lines are definitional: a dish does not consume extra cheese
  *    unless the ticket selected it, so they are skipped here.
- *  - A plain good moves its own branch stock.
+ *  - A plain good moves its own stock.
  *
  * Every write still goes through StockLedger, so history, lots and FEFO stay
  * intact for components exactly as they do for stocked products.
@@ -23,7 +23,6 @@ final class SaleStock
 {
     public static function sell(
         Product $product,
-        int $branchId,
         float $quantity,
         string $parentMovement,
         Model $source,
@@ -33,7 +32,6 @@ final class SaleStock
     ): void {
         self::move(
             $product,
-            $branchId,
             -1 * $quantity,
             StockLedger::RECIPE_CONSUMPTION,
             $parentMovement,
@@ -48,7 +46,6 @@ final class SaleStock
 
     public static function restore(
         Product $product,
-        int $branchId,
         float $quantity,
         string $parentMovement,
         Model $source,
@@ -58,7 +55,6 @@ final class SaleStock
     ): void {
         self::move(
             $product,
-            $branchId,
             $quantity,
             StockLedger::RECIPE_RESTORE,
             $parentMovement,
@@ -76,7 +72,6 @@ final class SaleStock
      */
     private static function move(
         Product $product,
-        int $branchId,
         float $quantity,
         string $bomMovement,
         string $ownMovement,
@@ -110,7 +105,6 @@ final class SaleStock
 
                 self::move(
                     $component,
-                    $branchId,
                     $quantity * (float) $line->quantity,
                     $bomMovement,
                     $ownMovement,
@@ -132,7 +126,6 @@ final class SaleStock
 
         StockLedger::post(
             $id,
-            $branchId,
             Quantity::normalize($quantity),
             $insideBom ? $bomMovement : $ownMovement,
             $source,

@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphOne;
+use Illuminate\Support\Carbon;
 
 /**
  * App\Models\InvoiceItem
@@ -17,12 +18,12 @@ use Illuminate\Database\Eloquent\Relations\MorphOne;
  * @property int $quantity
  * @property float $unit_price
  * @property float $sub_total
- * @property \Illuminate\Support\Carbon|null $created_at
- * @property \Illuminate\Support\Carbon|null $updated_at
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
  * @property string $price_category
- * @property-read \App\Models\Invoice|null $invoice
- * @property-read \App\Models\Product|null $product
- * @property-read \App\Models\SaleItem|null $saleItem
+ * @property-read Invoice|null $invoice
+ * @property-read Product|null $product
+ * @property-read SaleItem|null $saleItem
  *
  * @method static \Illuminate\Database\Eloquent\Builder<static> newModelQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static> newQuery()
@@ -62,7 +63,7 @@ class InvoiceItem extends Model
     // --- Relationships ---
 
     /**
-     * @return BelongsTo<\App\Models\Invoice, $this>
+     * @return BelongsTo<Invoice, $this>
      */
     /**
      * 1. The Parent Invoice
@@ -73,7 +74,7 @@ class InvoiceItem extends Model
     }
 
     /**
-     * @return BelongsTo<\App\Models\Product, $this>
+     * @return BelongsTo<Product, $this>
      */
     /**
      * 2. The Product
@@ -90,7 +91,7 @@ class InvoiceItem extends Model
     }
 
     /**
-     * @return MorphOne<\App\Models\SaleItem, $this>
+     * @return MorphOne<SaleItem, $this>
      */
     /**
      * 3. The Audit Trace

@@ -44,7 +44,6 @@ class ProductPdfTest extends QaTestCase
         $html = view('products.product-single', [
             'product' => $product,
             'company' => null,
-            'branch' => $this->warehouse,
             'offer' => OfferPricing::activeOffer((int) $product->id),
         ])->render();
 
@@ -71,7 +70,6 @@ class ProductPdfTest extends QaTestCase
         $html = view('products.product-single', [
             'product' => $this->productA->fresh(['category', 'brand', 'unit', 'supplier', 'suppliers']),
             'company' => null,
-            'branch' => $this->warehouse,
             'offer' => null,
         ])->render();
 
@@ -105,7 +103,6 @@ class ProductPdfTest extends QaTestCase
         $html = view('products.products-bulk-pdf', [
             'products' => $products,
             'company' => null,
-            'branch' => $this->warehouse,
             'offers' => OfferPricing::activeOffers($products->pluck('id')->all()),
         ])->render();
 

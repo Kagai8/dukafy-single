@@ -7,8 +7,6 @@ export interface VehicleRow {
     capacity_units: number | null;
     is_active: boolean;
     notes: string | null;
-    branch_id: number | null;
-    branch_name: string | null;
     driver_today: string | null;
     fuel_out: number;
     fuel_returned: number;
@@ -58,12 +56,6 @@ export interface FuelRow {
     by: string | null;
 }
 
-export interface BranchOption {
-    id: number;
-    name: string;
-    code: string | null;
-}
-
 export interface VehicleOption {
     id: number;
     name: string;
@@ -78,7 +70,6 @@ export interface DriverOption {
 export interface FleetCan {
     manageFleet: boolean;
     logFuel: boolean;
-    companyFleet: boolean;
 }
 
 export interface FleetStats {

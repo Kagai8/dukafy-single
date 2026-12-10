@@ -12,7 +12,7 @@
 
 services:
   - type: web
-    name: dukafy
+    name: dukafy-single
     runtime: docker
     dockerfilePath: ./Dockerfile
     plan: free
@@ -40,13 +40,18 @@ services:
       # No paid worker services on the free plan: run them in this container.
       - key: RUN_WORKERS
         value: "true"
+      # One-time demo seeding for a fresh database; remove after the first
+      # successful boot (the seeder is idempotent but should not run on live data).
+      - key: RUN_SEEDERS
+        value: "true"
       # --- Resend (free tier) ------------------------------------------------
       - key: MAIL_MAILER
         value: smtp
       - key: MAIL_HOST
         value: smtp.resend.com
+      # Free Render services block 25/465/587; Resend accepts SMTPS on 2465.
       - key: MAIL_PORT
-        value: "465"
+        value: "2465"
       - key: MAIL_SCHEME
         value: smtps
       - key: MAIL_USERNAME
@@ -58,13 +63,14 @@ services:
       - key: MAIL_FROM_NAME
         value: Duka-Fy
       # --- Database ----------------------------------------------------------
+      # Dedicated to this app only: never reuse the multi-store database.
       - key: DB_URL
         fromDatabase:
-          name: dukafy-db
+          name: dukafy-single-db
           property: connectionString
 
 databases:
-  - name: dukafy-db
+  - name: dukafy-single-db
     plan: free
-    databaseName: inventory_db
+    databaseName: inventory_single_store
     user: inventory

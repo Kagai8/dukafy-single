@@ -3,14 +3,12 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Str;
 
-class BranchPaymentSetting extends Model
+class PaymentSetting extends Model
 {
     protected $fillable = [
-        'branch_id',
         'method',
         'provider',
         'type',
@@ -82,18 +80,16 @@ class BranchPaymentSetting extends Model
     }
 
     /**
-     * Cash exists unless a branch explicitly hides it. Card and M-Pesa exist
-     * only after the branch configures and switches them on.
+     * Cash exists unless explicitly hidden. Card and M-Pesa exist only after
+     * the store configures and switches them on.
      */
-    public static function assertEnabled(int $branchId, string $method): void
+    public static function assertEnabled(string $method): void
     {
         if (! in_array($method, ['cash', 'card', 'mpesa'], true)) {
             return;
         }
 
-        $setting = static::where('branch_id', $branchId)
-            ->where('method', $method)
-            ->first();
+        $setting = static::where('method', $method)->first();
 
         $enabled = $method === 'cash'
             ? (! $setting || $setting->is_active)
@@ -102,7 +98,7 @@ class BranchPaymentSetting extends Model
         if (! $enabled) {
             throw new \RuntimeException(
                 ($method === 'mpesa' ? 'M-Pesa' : ucfirst($method))
-                .' is switched off at this branch. Turn it on in Payment Settings.'
+                .' is switched off. Turn it on in Payment Settings.'
             );
         }
     }
@@ -161,7 +157,7 @@ class BranchPaymentSetting extends Model
     }
 
     /**
-     * Pesapal card gateway. The callback identifies the branch through the
+     * Pesapal card gateway. The callback identifies the store through the
      * saved token, so no code changes when credentials rotate.
      */
     public function cardReturnUrl(): string
@@ -200,7 +196,6 @@ class BranchPaymentSetting extends Model
     {
         return [
             'id' => $this->id,
-            'branch_id' => $this->branch_id,
             'method' => $this->method,
             'provider' => $this->provider,
             'type' => $this->type,
@@ -213,13 +208,5 @@ class BranchPaymentSetting extends Model
             'last_tested_at' => $this->last_tested_at?->toIso8601String(),
             'last_test_status' => $this->last_test_status,
         ];
-    }
-
-    /**
-     * @return BelongsTo<Branch, $this>
-     */
-    public function branch(): BelongsTo
-    {
-        return $this->belongsTo(Branch::class);
     }
 }

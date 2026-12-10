@@ -43,11 +43,6 @@ interface Section {
     label: string;
 }
 
-interface Branch {
-    id: number;
-    name: string;
-}
-
 interface CardPayload {
     label: string;
     value: any;
@@ -83,8 +78,7 @@ interface ReportsProps {
     sections: Section[];
     section: string;
     payload: Payload;
-    filters: { from: string; to: string; branch: string | number };
-    branches: Branch[];
+    filters: { from: string; to: string };
     lookups: {
         expense_categories: { id: number; name: string }[];
         suppliers: { id: number; name: string }[];
@@ -171,7 +165,6 @@ export default function ReportsIndex({
     section,
     payload,
     filters,
-    branches,
     lookups,
     can,
 }: ReportsProps) {
@@ -182,13 +175,7 @@ export default function ReportsIndex({
     const [billOpen, setBillOpen] = useState(false);
     const [payingBill, setPayingBill] = useState<any | null>(null);
 
-    const defaultBranch =
-        filters.branch === 'all' || filters.branch === ''
-            ? ''
-            : String(filters.branch);
-
     const budgetForm = useForm({
-        branch_id: defaultBranch || (branches[0] ? String(branches[0].id) : ''),
         period: filters.to.slice(0, 7),
         revenue_target: '',
         notes: '',
@@ -200,7 +187,6 @@ export default function ReportsIndex({
     });
 
     const billForm = useForm({
-        branch_id: defaultBranch || (branches[0] ? String(branches[0].id) : ''),
         supplier_id: '',
         reference: '',
         bill_date: today,
@@ -225,7 +211,7 @@ export default function ReportsIndex({
     const navigate = (overrides: Record<string, string>) =>
         router.get(
             '/reports',
-            { section, from, to, branch: String(filters.branch), ...overrides },
+            { section, from, to, ...overrides },
             { preserveState: true, preserveScroll: true, replace: true },
         );
 
@@ -262,7 +248,6 @@ export default function ReportsIndex({
             section,
             from: filters.from,
             to: filters.to,
-            branch: String(filters.branch),
             format,
         });
 
@@ -271,8 +256,6 @@ export default function ReportsIndex({
 
     const openBudget = () => {
         budgetForm.setData({
-            branch_id:
-                defaultBranch || (branches[0] ? String(branches[0].id) : ''),
             period: filters.to.slice(0, 7),
             revenue_target: '',
             notes: '',
@@ -363,8 +346,6 @@ export default function ReportsIndex({
             budgetForm.data.lines.filter((_, position) => position !== index),
         );
 
-    const allBranches = useMemo(() => branches.length > 1, [branches.length]);
-
     const presets = useMemo(periodPresets, []);
 
     const actions = (
@@ -417,7 +398,7 @@ export default function ReportsIndex({
             <div className="flex h-full flex-1 flex-col gap-5 p-4 lg:p-6">
                 <PageHeader
                     title="Reports workspace"
-                    description="Management statements, cash, sales, purchasing, inventory and controls — one pack per branch for any period."
+                    description="Management statements, cash, sales, purchasing, inventory and controls — one pack for any period."
                     eyebrow={payload.period_label}
                     actions={actions}
                 />
@@ -461,37 +442,6 @@ export default function ReportsIndex({
                                 className="w-[160px]"
                             />
                         </div>
-
-                        <div className="grid gap-1.5">
-                            <Label className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-                                Branch
-                            </Label>
-                            <Select
-                                value={String(filters.branch)}
-                                onValueChange={(value) =>
-                                    navigate({ branch: value })
-                                }
-                            >
-                                <SelectTrigger className="w-[200px]">
-                                    <SelectValue placeholder="Select branch" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {allBranches && (
-                                        <SelectItem value="all">
-                                            All branches
-                                        </SelectItem>
-                                    )}
-                                    {branches.map((branch) => (
-                                        <SelectItem
-                                            key={branch.id}
-                                            value={String(branch.id)}
-                                        >
-                                            {branch.name}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                        </div>
                     </div>
 
                     <div className="flex flex-col gap-2 lg:items-end">
@@ -513,7 +463,7 @@ export default function ReportsIndex({
                         </div>
                         <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
                             <Download className="h-3.5 w-3.5" />
-                            Exports follow the selected period and branch.
+                            Exports follow the selected period.
                         </div>
                     </div>
                 </div>
@@ -691,49 +641,24 @@ export default function ReportsIndex({
                     <DialogHeader>
                         <DialogTitle>Set monthly budget</DialogTitle>
                         <DialogDescription>
-                            Revenue target and expense budget for one branch and
-                            month. Saving replaces the existing budget lines.
+                            Revenue target and expense budget for one month.
+                            Saving replaces the existing budget lines.
                         </DialogDescription>
                     </DialogHeader>
 
                     <form onSubmit={submitBudget} className="grid gap-3">
-                        <div className="grid grid-cols-2 gap-3">
-                            <div className="grid gap-1.5">
-                                <Label>Branch</Label>
-                                <Select
-                                    value={budgetForm.data.branch_id}
-                                    onValueChange={(value) =>
-                                        budgetForm.setData('branch_id', value)
-                                    }
-                                >
-                                    <SelectTrigger>
-                                        <SelectValue placeholder="Branch" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {branches.map((branch) => (
-                                            <SelectItem
-                                                key={branch.id}
-                                                value={String(branch.id)}
-                                            >
-                                                {branch.name}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                            <div className="grid gap-1.5">
-                                <Label>Period</Label>
-                                <Input
-                                    type="month"
-                                    value={budgetForm.data.period}
-                                    onChange={(event) =>
-                                        budgetForm.setData(
-                                            'period',
-                                            event.target.value,
-                                        )
-                                    }
-                                />
-                            </div>
+                        <div className="grid gap-1.5">
+                            <Label>Period</Label>
+                            <Input
+                                type="month"
+                                value={budgetForm.data.period}
+                                onChange={(event) =>
+                                    budgetForm.setData(
+                                        'period',
+                                        event.target.value,
+                                    )
+                                }
+                            />
                         </div>
 
                         <div className="grid gap-1.5">
@@ -881,53 +806,28 @@ export default function ReportsIndex({
                     </DialogHeader>
 
                     <form onSubmit={submitBill} className="grid gap-3">
-                        <div className="grid grid-cols-2 gap-3">
-                            <div className="grid gap-1.5">
-                                <Label>Branch</Label>
-                                <Select
-                                    value={billForm.data.branch_id}
-                                    onValueChange={(value) =>
-                                        billForm.setData('branch_id', value)
-                                    }
-                                >
-                                    <SelectTrigger>
-                                        <SelectValue placeholder="Branch" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {branches.map((branch) => (
-                                            <SelectItem
-                                                key={branch.id}
-                                                value={String(branch.id)}
-                                            >
-                                                {branch.name}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                            <div className="grid gap-1.5">
-                                <Label>Supplier</Label>
-                                <Select
-                                    value={billForm.data.supplier_id}
-                                    onValueChange={(value) =>
-                                        billForm.setData('supplier_id', value)
-                                    }
-                                >
-                                    <SelectTrigger>
-                                        <SelectValue placeholder="Supplier" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {lookups.suppliers.map((supplier) => (
-                                            <SelectItem
-                                                key={supplier.id}
-                                                value={String(supplier.id)}
-                                            >
-                                                {supplier.name}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </div>
+                        <div className="grid gap-1.5">
+                            <Label>Supplier</Label>
+                            <Select
+                                value={billForm.data.supplier_id}
+                                onValueChange={(value) =>
+                                    billForm.setData('supplier_id', value)
+                                }
+                            >
+                                <SelectTrigger>
+                                    <SelectValue placeholder="Supplier" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {lookups.suppliers.map((supplier) => (
+                                        <SelectItem
+                                            key={supplier.id}
+                                            value={String(supplier.id)}
+                                        >
+                                            {supplier.name}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
                         </div>
 
                         <div className="grid gap-1.5">

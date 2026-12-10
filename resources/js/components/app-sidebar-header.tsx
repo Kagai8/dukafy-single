@@ -38,7 +38,6 @@ interface ShellProps {
     };
     inventoryConfig?: {
         userContext?: {
-            branch_name?: string | null;
             roles?: string[] | string | null;
         } | null;
     };

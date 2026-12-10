@@ -10,7 +10,6 @@
         <thead>
             <tr>
                 <th width="12%">Date / Time</th>
-                <th width="15%">Branch</th>
                 <th width="20%">Product</th>
                 <th width="5%">Type</th>
                 <th width="12%">Reason</th>
@@ -23,7 +22,6 @@
             @foreach($adjustments as $adj)
                 <tr>
                     <td>{{ $adj->created_at?->format('d M Y, H:i') ?? '—' }}</td>
-                    <td>{{ $adj->branch->name ?? '—' }}</td>
                     <td>
                         <strong>{{ $adj->product->name ?? '—' }}</strong><br>
                         <span style="font-size:8px; color:#666;">{{ $adj->product->sku ?? '' }}</span>

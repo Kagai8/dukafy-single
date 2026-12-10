@@ -4,24 +4,19 @@ namespace App\Http\Controllers;
 
 use App\Models\CompanySetting;
 use App\Models\PurchaseOrderItem;
-use App\Support\WarehouseScope;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
+use Maatwebsite\Excel\Concerns\FromCollection;
+use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Facades\Excel;
 
 class PurchaseOrderItemController extends Controller
 {
     public function index(Request $request)
     {
-        // Order lines are evidence for the Inbound register; pack branches
-        // no longer keep the standalone list in the sidebar.
-        if (WarehouseScope::replacesTransferScreens($request->user())) {
-            return redirect('/warehousing?tab=inbound');
-        }
-
         $search = $request->input('search');
         $perPage = (int) ($request->input('perPage', 10));
         $dateFrom = $request->input('dateFrom');
@@ -33,13 +28,12 @@ class PurchaseOrderItemController extends Controller
             ->join('purchase_orders', 'purchase_order_items.purchase_order_id', '=', 'purchase_orders.id')
             ->select('purchase_order_items.*'); // Avoid ID collisions
 
-        // 🟢 SEARCH (Across Product, PO Number, Supplier, Branch)
+        // 🟢 SEARCH (Across Product, PO Number, Supplier)
         if ($search) {
             $query->where(function ($q) use ($search) {
                 $q->whereHas('product', fn ($sq) => $sq->where('name', 'ilike', "%{$search}%")->orWhere('sku', 'ilike', "%{$search}%")->orWhere('barcode', 'ilike', "%{$search}%"))
                     ->orWhereHas('purchaseOrder', fn ($sq) => $sq->where('po_number', 'ilike', "%{$search}%")
                         ->orWhereHas('supplier', fn ($ssq) => $ssq->where('name', 'ilike', "%{$search}%"))
-                        ->orWhereHas('branch', fn ($ssq) => $ssq->where('name', 'ilike', "%{$search}%"))
                     );
             });
         }
@@ -81,7 +75,6 @@ class PurchaseOrderItemController extends Controller
                 'po_number' => $item->purchaseOrder->po_number,
                 'status' => $item->purchaseOrder->status,
                 'supplier' => $item->purchaseOrder->supplier->name ?? 'Unknown',
-                'branch' => $item->purchaseOrder->branch->name ?? 'N/A',
                 'product_name' => $item->product->name ?? 'Deleted',
                 'sku' => $item->product->sku ?? '-',
                 'quantity' => $item->quantity_ordered,
@@ -151,7 +144,7 @@ class PurchaseOrderItemController extends Controller
             ->get();
 
         return Excel::download(
-            new class($items) implements \Maatwebsite\Excel\Concerns\FromCollection, \Maatwebsite\Excel\Concerns\WithHeadings
+            new class($items) implements FromCollection, WithHeadings
             {
                 protected $items;
 
@@ -167,7 +160,6 @@ class PurchaseOrderItemController extends Controller
                         'PO Number' => $item->purchaseOrder->po_number,
                         'Status' => Str::upper($item->purchaseOrder->status),
                         'Supplier' => $item->purchaseOrder->supplier->name ?? 'N/A',
-                        'Branch' => $item->purchaseOrder->branch->name ?? 'N/A',
                         'Product' => $item->product->name,
                         'SKU' => $item->product->sku,
                         'Qty' => $item->quantity_ordered,
@@ -178,7 +170,7 @@ class PurchaseOrderItemController extends Controller
 
                 public function headings(): array
                 {
-                    return ['Date', 'PO Number', 'Status', 'Supplier', 'Branch', 'Product', 'SKU', 'Qty', 'Unit Cost', 'Total Cost'];
+                    return ['Date', 'PO Number', 'Status', 'Supplier', 'Product', 'SKU', 'Qty', 'Unit Cost', 'Total Cost'];
                 }
             },
             'PO_Items_Report.xlsx'

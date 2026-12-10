@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
- * A recurring supplier delivery for a branch: "QA Foods delivers every
+ * A recurring supplier delivery for the store: "QA Foods delivers every
  * 7 days" with an optional standing basket of products. One-off purchase
  * orders are simply POs without a schedule.
  */
@@ -34,7 +34,6 @@ class SupplierDeliverySchedule extends Model
     ];
 
     protected $fillable = [
-        'branch_id',
         'supplier_id',
         'cadence_type',
         'interval_days',
@@ -51,11 +50,6 @@ class SupplierDeliverySchedule extends Model
         'interval_days' => 'integer',
         'weekday' => 'integer',
     ];
-
-    public function branch(): BelongsTo
-    {
-        return $this->belongsTo(Branch::class);
-    }
 
     public function supplier(): BelongsTo
     {

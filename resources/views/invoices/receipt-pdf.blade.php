@@ -1,7 +1,6 @@
 <x-pdf-layout
     doc-title="Receipt"
     :doc-ref="$invoice->invoice_number"
-    :branch="$invoice->branch"
     :footer-note="\App\Models\CompanySetting::active()?->receipt_footer ?: 'Thank you for your business!'"
     :show-meta="false"
     :compact="true">

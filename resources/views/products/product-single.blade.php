@@ -1,4 +1,4 @@
-<x-pdf-layout doc-title="Product Profile" :doc-ref="$product->sku" :branch="$branch" :show-meta="true">
+<x-pdf-layout doc-title="Product Profile" :doc-ref="$product->sku" :show-meta="true">
     <x-slot:styles>
         .identity-layout { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
         .identity-layout td { vertical-align: top; }

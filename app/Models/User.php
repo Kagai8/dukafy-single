@@ -3,13 +3,17 @@
 namespace App\Models;
 
 use App\Models\Concerns\LogsActivity;
+use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Notifications\DatabaseNotification;
+use Illuminate\Notifications\DatabaseNotificationCollection; // 🟢 NEW: Import Spatie Trait
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Carbon;
 use Laravel\Fortify\TwoFactorAuthenticatable;
-use Laravel\Sanctum\HasApiTokens; // 🟢 NEW: Import Spatie Trait
+use Laravel\Sanctum\HasApiTokens;
 use Spatie\Permission\Traits\HasRoles;
 
 /**
@@ -20,20 +24,18 @@ use Spatie\Permission\Traits\HasRoles;
  * @property int $id
  * @property string $name
  * @property string $email
- * @property \Illuminate\Support\Carbon|null $email_verified_at
- * @property int|null $branch_id
+ * @property Carbon|null $email_verified_at
  * @property bool $is_active
  * @property string $password
  * @property string|null $remember_token
- * @property \Illuminate\Support\Carbon|null $created_at
- * @property \Illuminate\Support\Carbon|null $updated_at
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
  * @property string|null $two_factor_secret
  * @property string|null $two_factor_recovery_codes
- * @property \Illuminate\Support\Carbon|null $two_factor_confirmed_at
- * @property-read \App\Models\Role|null $role
- * @property-read \App\Models\Branch|null $branch
+ * @property Carbon|null $two_factor_confirmed_at
+ * @property-read Role|null $role
  * @property-read bool $is_global_user
- * @property-read \Illuminate\Notifications\DatabaseNotificationCollection<int, \Illuminate\Notifications\DatabaseNotification> $unreadNotifications
+ * @property-read DatabaseNotificationCollection<int, DatabaseNotification> $unreadNotifications
  *
  * @method static \Illuminate\Database\Eloquent\Builder<static> newModelQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static> newQuery()
@@ -54,7 +56,7 @@ use Spatie\Permission\Traits\HasRoles;
  */
 class User extends Authenticatable
 {
-    /** @use HasFactory<\Database\Factories\UserFactory> */
+    /** @use HasFactory<UserFactory> */
     // 🟢 NEW: Add HasRoles trait
     use HasApiTokens, HasFactory, HasRoles, LogsActivity, Notifiable, TwoFactorAuthenticatable;
 
@@ -86,7 +88,6 @@ class User extends Authenticatable
         'email',
         'password',
         'role_id',
-        'branch_id',
         'warehouse_console',
     ];
 
@@ -119,7 +120,7 @@ class User extends Authenticatable
     // --- Relationships ---
 
     /**
-     * @return BelongsTo<\App\Models\Role, $this>
+     * @return BelongsTo<Role, $this>
      */
     /**
      * Get the Role associated with the User.
@@ -131,51 +132,11 @@ class User extends Authenticatable
         return $this->belongsTo(Role::class);
     }
 
-    /**
-     * @return BelongsTo<\App\Models\Branch, $this>
-     */
-    /**
-     * Get the Branch the User is assigned to.
-     */
-    public function branch(): BelongsTo
-    {
-        return $this->belongsTo(Branch::class);
-    }
-
-    /**
-     * Ability checks for the user's own branch. Global users and users with no
-     * branch are never blocked; branch-bound users follow their branch flags.
-     */
-    public function branchCanSell(): bool
-    {
-        return $this->branchAllows('sells_to_customers');
-    }
-
-    public function branchCanReceiveDeliveries(): bool
-    {
-        return $this->branchAllows('receives_supplier_deliveries');
-    }
-
-    public function branchCanHoldStock(): bool
-    {
-        return $this->branchAllows('holds_stock');
-    }
-
-    protected function branchAllows(string $flag): bool
-    {
-        if ($this->is_global_user || ! $this->branch_id) {
-            return true;
-        }
-
-        return (bool) ($this->branch?->{$flag} ?? true);
-    }
-
     // --- Scoping Logic (Global Access) ---
 
     /**
-     * Determine if the user has full, unrestricted (Warehouse/Super Admin) access.
-     * * Global Access is granted if the user is a Super Admin OR
-     * they are assigned to the primary Alpha/Warehouse branch (ID 1).
+     * Determine if the user has full, unrestricted access to the store.
+     * Granted to Super Admins and to any role flagged with full store access.
      */
     public function isGlobal(): bool
     {
@@ -184,18 +145,14 @@ class User extends Authenticatable
             return true;
         }
 
-        // 2. Flexible: Check if ANY assigned role has the 'all_branch_access' flag
-        // This handles your existing database column logic
+        // 2. Flexible: Check if ANY assigned role carries full store access.
         return $this->roles->contains(function ($role) {
-            return (bool) $role->getAttribute('all_branch_access');
+            return (bool) $role->getAttribute('full_store_access');
         });
     }
 
     /**
      * Backend mirror of the `is_global_user` prop shared with the frontend.
-     *
-     * Scopes and controllers read `$user->is_global_user`; without this accessor the
-     * attribute resolves to null, silently treating global users as branch-restricted.
      */
     protected function isGlobalUser(): Attribute
     {

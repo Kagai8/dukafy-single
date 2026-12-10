@@ -2,10 +2,8 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Branch;
 use App\Models\DockBooking;
 use App\Models\PurchaseOrder;
-use App\Models\StockTransfer;
 use App\Models\SupplierDeliverySchedule;
 use App\Models\WarehouseDock;
 use Illuminate\Http\Request;
@@ -22,10 +20,8 @@ class DockController extends Controller
     public function storeDock(Request $request)
     {
         $data = $this->validateDock($request);
-        $branch = $this->entitledBranch($request, (int) $data['branch_id']);
 
         $dock = WarehouseDock::create([
-            'branch_id' => $branch->id,
             'name' => $data['name'],
             'capacity' => $data['capacity'] ?? 1,
             'is_active' => $data['is_active'] ?? true,
@@ -37,8 +33,6 @@ class DockController extends Controller
 
     public function updateDock(Request $request, WarehouseDock $warehouseDock)
     {
-        $this->entitledBranch($request, $warehouseDock->branch_id);
-
         $data = $this->validateDock($request, $warehouseDock);
 
         $warehouseDock->update([
@@ -53,8 +47,6 @@ class DockController extends Controller
 
     public function destroyDock(Request $request, WarehouseDock $warehouseDock)
     {
-        $this->entitledBranch($request, $warehouseDock->branch_id);
-
         if ($warehouseDock->bookings()->exists()) {
             return back()->with(
                 'error',
@@ -71,24 +63,20 @@ class DockController extends Controller
     public function storeBooking(Request $request)
     {
         $data = $request->validate([
-            'branch_id' => ['required', 'integer'],
             'warehouse_dock_id' => ['required', 'integer'],
             'direction' => ['required', Rule::in(DockBooking::DIRECTIONS)],
             'starts_at' => ['required', 'date_format:Y-m-d H:i'],
             'ends_at' => ['required', 'date_format:Y-m-d H:i', 'after:starts_at'],
             'vehicle_id' => ['nullable', 'integer', 'exists:vehicles,id'],
-            'source_type' => ['nullable', Rule::in(['schedule', 'purchase_order', 'stock_transfer'])],
+            'source_type' => ['nullable', Rule::in(['schedule', 'purchase_order'])],
             'source_id' => ['nullable', 'integer', 'required_with:source_type'],
             'notes' => ['nullable', 'string', 'max:500'],
         ], [
             'ends_at.after' => 'The booking must end after it starts.',
         ]);
 
-        $branch = $this->entitledBranch($request, (int) $data['branch_id']);
-
-        $booking = DB::transaction(function () use ($data, $branch, $request) {
+        $booking = DB::transaction(function () use ($data, $request) {
             $dock = WarehouseDock::query()
-                ->where('branch_id', $branch->id)
                 ->lockForUpdate()
                 ->findOrFail((int) $data['warehouse_dock_id']);
 
@@ -114,14 +102,12 @@ class DockController extends Controller
             }
 
             $source = $this->resolveSource(
-                $branch,
                 $data['direction'],
                 $data['source_type'] ?? null,
                 isset($data['source_id']) ? (int) $data['source_id'] : null,
             );
 
             return DockBooking::create([
-                'branch_id' => $branch->id,
                 'warehouse_dock_id' => $dock->id,
                 'direction' => $data['direction'],
                 'starts_at' => $data['starts_at'],
@@ -142,8 +128,6 @@ class DockController extends Controller
 
     public function setBookingStatus(Request $request, DockBooking $dockBooking)
     {
-        $this->entitledBranch($request, $dockBooking->branch_id);
-
         $data = $request->validate([
             'status' => ['required', Rule::in([
                 DockBooking::STATUS_CHECKED_IN,
@@ -177,11 +161,10 @@ class DockController extends Controller
         $dockName = $dockBooking->dock->name;
 
         if ($target === DockBooking::STATUS_CHECKED_IN) {
-            $this->notifyBranch(
-                $dockBooking->branch_id,
+            $this->notifyAllStaff(
                 'Vehicle checked in',
                 "A vehicle checked in at {$dockName} ({$dockBooking->direction}).",
-                route('warehousing.index', ['tab' => 'docks', 'branch' => $dockBooking->branch_id])
+                route('warehousing.index', ['tab' => 'docks'])
             );
         }
 
@@ -196,16 +179,15 @@ class DockController extends Controller
 
     /**
      * Map an optional "attach to work" pick onto the booking's source columns.
-     * The document must belong to this branch and match the visit direction.
+     * The document must exist and match the visit direction.
      *
      * @return array<string, int|null>
      */
-    private function resolveSource(Branch $branch, string $direction, ?string $type, ?int $id): array
+    private function resolveSource(string $direction, ?string $type, ?int $id): array
     {
         $columns = [
             'supplier_delivery_schedule_id' => null,
             'purchase_order_id' => null,
-            'stock_transfer_id' => null,
         ];
 
         if ($type === null || $id === null) {
@@ -214,13 +196,12 @@ class DockController extends Controller
 
         if ($type === 'schedule') {
             $schedule = SupplierDeliverySchedule::query()
-                ->where('branch_id', $branch->id)
                 ->where('is_active', true)
                 ->find($id);
 
             if (! $schedule) {
                 throw ValidationException::withMessages([
-                    'source_id' => 'That supplier delivery is not active at this branch.',
+                    'source_id' => 'That supplier delivery is not active.',
                 ]);
             }
 
@@ -237,7 +218,6 @@ class DockController extends Controller
 
         if ($type === 'purchase_order') {
             $order = PurchaseOrder::query()
-                ->where('branch_id', $branch->id)
                 ->whereIn('status', [
                     PurchaseOrder::STATUS_DRAFT,
                     PurchaseOrder::STATUS_ORDERED,
@@ -247,7 +227,7 @@ class DockController extends Controller
 
             if (! $order) {
                 throw ValidationException::withMessages([
-                    'source_id' => 'That purchase order is closed or belongs to another branch.',
+                    'source_id' => 'That purchase order is closed.',
                 ]);
             }
 
@@ -262,25 +242,9 @@ class DockController extends Controller
             return $columns;
         }
 
-        $outbound = $direction === DockBooking::DIRECTION_OUTBOUND;
-
-        $transfer = StockTransfer::query()
-            ->where($outbound ? 'source_branch_id' : 'destination_branch_id', $branch->id)
-            ->when($outbound, fn ($query) => $query->whereIn('status', ['accepted', 'sent']))
-            ->when(! $outbound, fn ($query) => $query->where('status', 'sent'))
-            ->find($id);
-
-        if (! $transfer) {
-            throw ValidationException::withMessages([
-                'source_id' => $outbound
-                    ? 'That load is not an approved or sent transfer from this branch.'
-                    : 'That load is not a sent transfer into this branch.',
-            ]);
-        }
-
-        $columns['stock_transfer_id'] = $transfer->id;
-
-        return $columns;
+        throw ValidationException::withMessages([
+            'source_type' => 'Pick the supplier delivery or purchase order this visit belongs to.',
+        ]);
     }
 
     /**
@@ -289,13 +253,11 @@ class DockController extends Controller
     private function validateDock(Request $request, ?WarehouseDock $dock = null): array
     {
         $data = $request->validate([
-            'branch_id' => ['required', 'integer'],
             'name' => [
                 'required',
                 'string',
                 'max:60',
                 Rule::unique('warehouse_docks', 'name')
-                    ->where('branch_id', (int) $request->input('branch_id'))
                     ->ignore($dock?->id),
             ],
             'capacity' => ['nullable', 'integer', 'min:1', 'max:50'],
@@ -304,26 +266,5 @@ class DockController extends Controller
         ]);
 
         return $data;
-    }
-
-    private function entitledBranch(Request $request, int $branchId): Branch
-    {
-        $query = Branch::query()
-            ->where('warehouse_pack', '!=', Branch::WAREHOUSE_PACK_NONE)
-            ->whereKey($branchId);
-
-        if (! $request->user()->isGlobal()) {
-            $query->whereKey($request->user()->branch_id ?? 0);
-        }
-
-        $branch = $query->firstOrFail();
-
-        abort_unless(
-            $branch->hasWarehouseFeature('dock_slots'),
-            403,
-            'Dock scheduling is not enabled for this branch.',
-        );
-
-        return $branch;
     }
 }

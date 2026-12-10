@@ -5,8 +5,7 @@ import { FieldGroup } from '@/components/complex-modal-form';
 export const UserModalFormConfig = {
     moduleTitle: 'Manage Users',
     title: 'Create New User',
-    description:
-        'Provide core user credentials and assign their system role and branch location.',
+    description: 'Provide core user credentials and assign their system role.',
     addButton: {
         id: 'add-user',
         label: 'Add User',
@@ -76,9 +75,9 @@ export const UserModalFormConfig = {
             ],
         },
 
-        // 2. Organization & Authorization
+        // 2. Authorization
         {
-            header: 'Role and Location',
+            header: 'Role',
             columns: 2,
             fields: [
                 {
@@ -94,23 +93,10 @@ export const UserModalFormConfig = {
                     // 🛑 SECURITY: Prevent changing the role of the Super Admin (ID 1)
                     disabled: (mode, data) => mode === 'edit' && data?.id === 1,
                 },
-                {
-                    id: 'user-branch',
-                    key: 'branch_id',
-                    name: 'branch_id',
-                    label: 'Assigned Branch *',
-                    type: 'single-select',
-                    optionsSource: 'branches', // Will fetch branches from the API
-                    placeholder: 'Select Default Branch',
-                    tabIndex: 6,
-                    colSpan: 1,
-                    // 🛑 SECURITY: Prevent changing the branch of the Super Admin (ID 1)
-                    disabled: (mode, data) => mode === 'edit' && data?.id === 1,
-                },
             ],
         },
 
-        // 3. Warehousing console (shown only while a warehouse branch exists)
+        // 3. Warehousing console (shown only while warehousing is enabled)
         {
             header: 'Warehousing',
             columns: 1,
@@ -121,10 +107,10 @@ export const UserModalFormConfig = {
                     name: 'warehouse_console',
                     label: 'Works in Warehousing',
                     type: 'checkbox',
-                    tabIndex: 7,
+                    tabIndex: 6,
                     colSpan: 1,
                     placeholder:
-                        'This user works from the Warehousing board. Stock Transfers and Transfer Items leave their sidebar, and those screens redirect into the board. If their branch runs no warehousing, the board will not appear for them.',
+                        'This user works from the Warehousing board. Stock Transfers and Transfer Items leave their sidebar, and those screens redirect into the board. If the store runs no warehousing, the board will not appear for them.',
                 },
             ],
         },

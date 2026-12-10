@@ -2,39 +2,22 @@
 
 namespace Tests\Feature\Qa;
 
-use App\Models\Branch;
 use App\Models\PurchaseOrder;
-use App\Models\StockTransfer;
-use App\Models\StockTransferItem;
 use App\Models\User;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /**
  * QA: the Inbound board's Log sub-tab (Phase 11.13c) — a read-only,
- * event-level trail across purchase orders and incoming transfers.
+ * event-level trail across purchase orders.
  */
 class InboundLogTest extends QaTestCase
 {
-    protected function pack(Branch $branch, string $pack = 'advanced'): Branch
+    protected function createPo(int $qty = 10): PurchaseOrder
     {
-        $branch->update([
-            'warehouse_pack' => $pack,
-            'warehouse_features' => Branch::warehousePackFeatures($pack),
-        ]);
-
-        return $branch->fresh();
-    }
-
-    protected function createPo(int $qty = 10, ?Branch $branch = null): PurchaseOrder
-    {
-        $branch ??= $this->warehouse;
-
         $this->actingAs($this->admin)->post(route('purchase-orders.store'), [
             'supplier_id' => $this->supplier->id,
-            'branch_id' => $branch->id,
             'order_date' => now()->toDateString(),
             'items' => [
                 ['product_id' => $this->productA->id, 'quantity' => $qty, 'cost' => 60],
@@ -44,9 +27,9 @@ class InboundLogTest extends QaTestCase
         return PurchaseOrder::withoutGlobalScopes()->latest('id')->firstOrFail();
     }
 
-    protected function orderedPo(int $qty = 10, ?Branch $branch = null): PurchaseOrder
+    protected function orderedPo(int $qty = 10): PurchaseOrder
     {
-        $po = $this->createPo($qty, $branch);
+        $po = $this->createPo($qty);
 
         $this->actingAs($this->admin)
             ->post(route('purchase-orders.mark-ordered', $po))
@@ -55,35 +38,8 @@ class InboundLogTest extends QaTestCase
         return $po->fresh();
     }
 
-    protected function transfer(Branch $source, Branch $destination, string $status, array $attributes = []): StockTransfer
-    {
-        $approved = in_array($status, ['accepted', 'sent', 'received'], true);
-
-        $transfer = StockTransfer::create(array_merge([
-            'source_branch_id' => $source->id,
-            'destination_branch_id' => $destination->id,
-            'status' => $status,
-            'transfer_date' => now()->toDateString(),
-            'reference' => 'TR-QA-'.Str::upper(Str::random(6)),
-            'user_id' => $this->admin->id,
-            'approved_status' => $approved ? 'approved' : 'pending',
-            'approved_by_id' => $approved ? $this->admin->id : null,
-            'approved_at' => $approved ? now() : null,
-        ], $attributes));
-
-        StockTransferItem::create([
-            'stock_transfer_id' => $transfer->id,
-            'product_id' => $this->productA->id,
-            'quantity' => 4,
-        ]);
-
-        return $transfer;
-    }
-
     public function test_log_lists_purchase_order_events_newest_first_with_group_counts(): void
     {
-        $this->pack($this->warehouse);
-
         $po = $this->createPo();
 
         $this->travel(1)->minutes();
@@ -99,7 +55,7 @@ class InboundLogTest extends QaTestCase
             ->assertRedirect();
 
         $this->actingAs($this->admin)
-            ->get('/warehousing?tab=inbound&sub=log&branch='.$this->warehouse->id)
+            ->get('/warehousing?tab=inbound&sub=log')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('warehousing/index')
@@ -107,7 +63,6 @@ class InboundLogTest extends QaTestCase
                 ->where('inboundLogCounts.all', 3)
                 ->where('inboundLogCounts.orders', 2)
                 ->where('inboundLogCounts.receipts', 1)
-                ->where('inboundLogCounts.transfers', 0)
                 ->has('logEvents.data', 3)
                 ->where('logEvents.data.0.kind', 'po_received')
                 ->where('logEvents.data.0.group', 'receipts')
@@ -126,7 +81,6 @@ class InboundLogTest extends QaTestCase
     public function test_purchase_order_emails_appear_in_the_log(): void
     {
         Mail::fake();
-        $this->pack($this->warehouse);
 
         $this->supplier->update(['email' => 'log@qa-supplier.test']);
         $po = $this->createPo();
@@ -138,7 +92,7 @@ class InboundLogTest extends QaTestCase
             ->assertRedirect();
 
         $this->actingAs($this->admin)
-            ->get('/warehousing?tab=inbound&sub=log&branch='.$this->warehouse->id.'&status=orders')
+            ->get('/warehousing?tab=inbound&sub=log&status=orders')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('inboundLogCounts.orders', 2)
@@ -165,8 +119,6 @@ class InboundLogTest extends QaTestCase
 
     public function test_short_close_is_logged_as_its_own_receipt_event(): void
     {
-        $this->pack($this->warehouse);
-
         $po = $this->orderedPo(10);
         $item = $po->items()->firstOrFail();
 
@@ -183,7 +135,7 @@ class InboundLogTest extends QaTestCase
             ->assertRedirect();
 
         $this->actingAs($this->admin)
-            ->get('/warehousing?tab=inbound&sub=log&branch='.$this->warehouse->id.'&status=receipts')
+            ->get('/warehousing?tab=inbound&sub=log&status=receipts')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('inboundLogCounts.all', 2)
@@ -197,48 +149,14 @@ class InboundLogTest extends QaTestCase
             );
     }
 
-    public function test_incoming_transfer_lifecycle_events_are_logged(): void
-    {
-        $this->pack($this->warehouse);
-
-        $transfer = $this->transfer($this->branch, $this->warehouse, 'sent', [
-            'delivery_time' => now()->toDateString(),
-            'approved_at' => now()->subMinutes(10),
-        ]);
-
-        $this->actingAs($this->admin)
-            ->post(route('warehousing.transfers.receive', $transfer))
-            ->assertRedirect();
-        $this->assertSame('received', $transfer->fresh()->status);
-
-        $this->actingAs($this->admin)
-            ->get('/warehousing?tab=inbound&sub=log&branch='.$this->warehouse->id.'&status=transfers')
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->where('inboundLogCounts.all', 3)
-                ->where('inboundLogCounts.orders', 0)
-                ->where('inboundLogCounts.receipts', 0)
-                ->where('inboundLogCounts.transfers', 3)
-                ->has('logEvents.data', 3)
-                ->where('logEvents.data.0.kind', 'tr_received')
-                ->where('logEvents.data.0.document', $transfer->reference)
-                ->where('logEvents.data.0.party', $this->branch->name)
-                ->where('logEvents.data.1.kind', 'tr_approved')
-                ->where('logEvents.data.2.kind', 'tr_dispatched')
-                ->where('logEvents.data.2.date_only', true)
-            );
-    }
-
     public function test_log_respects_the_date_window(): void
     {
-        $this->pack($this->warehouse);
-
         $this->orderedPo();
 
         $tomorrow = now()->addDay()->toDateString();
 
         $this->actingAs($this->admin)
-            ->get('/warehousing?tab=inbound&sub=log&branch='.$this->warehouse->id.'&date_from='.$tomorrow.'&date_to='.$tomorrow)
+            ->get('/warehousing?tab=inbound&sub=log&date_from='.$tomorrow.'&date_to='.$tomorrow)
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('inboundLogCounts.all', 0)
@@ -252,11 +170,10 @@ class InboundLogTest extends QaTestCase
             'name' => 'QA No Access',
             'email' => 'qa.log.noaccess@example.test',
             'password' => Hash::make('password'),
-            'branch_id' => $this->warehouse->id,
         ]);
 
         $this->actingAs($plain)
-            ->get('/warehousing?tab=inbound&sub=log&branch='.$this->warehouse->id)
+            ->get('/warehousing?tab=inbound&sub=log')
             ->assertForbidden();
     }
 }

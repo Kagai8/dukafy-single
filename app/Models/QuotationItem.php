@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 
 /**
  * App\Models\QuotationItem
@@ -17,10 +18,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $quantity
  * @property float $unit_price
  * @property float $sub_total
- * @property \Illuminate\Support\Carbon|null $created_at
- * @property \Illuminate\Support\Carbon|null $updated_at
- * @property-read \App\Models\Product|null $product
- * @property-read \App\Models\Quotation|null $quotation
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
+ * @property-read Product|null $product
+ * @property-read Quotation|null $quotation
  *
  * @method static \Illuminate\Database\Eloquent\Builder<static> newModelQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static> newQuery()
@@ -59,7 +60,7 @@ class QuotationItem extends Model
     // --- Relationships ---
 
     /**
-     * @return BelongsTo<\App\Models\Quotation, $this>
+     * @return BelongsTo<Quotation, $this>
      */
     /**
      * 1. The Parent Quotation
@@ -70,7 +71,7 @@ class QuotationItem extends Model
     }
 
     /**
-     * @return BelongsTo<\App\Models\Product, $this>
+     * @return BelongsTo<Product, $this>
      */
     /**
      * 2. The Product

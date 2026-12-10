@@ -38,7 +38,6 @@ interface OutgoingPayment {
     method: string;
     notes: string;
     customer_name: string;
-    branch_name: string;
     user_name: string;
     source_label: string;
 }

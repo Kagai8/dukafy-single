@@ -55,7 +55,7 @@ export default function Index({
     return (
         <BiReportPage
             headTitle={`Financial intelligence — ${activeMode.title}`}
-            description="Margin, tax, payment splits and receivables across every branch — filter, compare and export."
+            description="Margin, tax, payment splits and receivables across your store — filter, compare and export."
             breadcrumbs={breadcrumbs}
             baseRoute="financial-reports.index"
             modes={FINANCE_MODES}

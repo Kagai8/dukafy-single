@@ -17,7 +17,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Location labels — {{ $branch->name }}</title>
+    <title>Location labels — {{ \App\Models\CompanySetting::active()?->name ?? 'Store' }}</title>
     <style>
         * { box-sizing: border-box; }
         body {
@@ -141,19 +141,19 @@
 <body>
     <div class="toolbar">
         <div>
-            <h1>Location labels — {{ $branch->name }}</h1>
+            <h1>Location labels — {{ \App\Models\CompanySetting::active()?->name ?? 'Store' }}</h1>
             <p>{{ count($labels) }} location{{ count($labels) === 1 ? '' : 's' }} · {{ ucfirst($size) }} strip</p>
         </div>
         <div class="spacer"></div>
-        <a href="?branch={{ $branch->id }}&type=locations&size=small" class="{{ $size === 'small' ? 'active' : '' }}">Small</a>
-        <a href="?branch={{ $branch->id }}&type=locations&size=medium" class="{{ $size === 'medium' ? 'active' : '' }}">Medium</a>
-        <a href="?branch={{ $branch->id }}&type=locations&size=large" class="{{ $size === 'large' ? 'active' : '' }}">Large</a>
+        <a href="?type=locations&size=small" class="{{ $size === 'small' ? 'active' : '' }}">Small</a>
+        <a href="?type=locations&size=medium" class="{{ $size === 'medium' ? 'active' : '' }}">Medium</a>
+        <a href="?type=locations&size=large" class="{{ $size === 'large' ? 'active' : '' }}">Large</a>
         <button type="button" class="primary" onclick="window.print()">Print</button>
     </div>
 
     <div class="sheet">
         @if (empty($labels))
-            <div class="empty">No active zones, racks or bins to label for {{ $branch->name }}.</div>
+            <div class="empty">No active zones, racks or bins to label for {{ \App\Models\CompanySetting::active()?->name ?? 'Store' }}.</div>
         @else
             <div class="grid">
                 @foreach ($labels as $label)

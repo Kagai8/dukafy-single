@@ -1,7 +1,6 @@
 <x-pdf-layout
     doc-title="Quotation"
     :doc-ref="$quotation->quotation_number"
-    :branch="$quotation->branch"
     footer-note="Thank you for your business!">
     <x-slot:styles>
         /* BADGES */

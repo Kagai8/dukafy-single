@@ -38,13 +38,9 @@ const filters = [
 ];
 
 export function StockTab({
-    branchId,
-    branchName,
     stocks,
     summary,
 }: {
-    branchId: number;
-    branchName: string;
     stocks: Paginated<StockRow>;
     summary: StockSummary;
 }) {
@@ -61,7 +57,6 @@ export function StockTab({
             '/warehousing',
             {
                 tab: 'stock',
-                branch: branchId,
                 search: next.search?.trim() || undefined,
                 stock_filter:
                     next.stock_filter && next.stock_filter !== 'all'
@@ -111,11 +106,11 @@ export function StockTab({
                         <div>
                             <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
                                 <Boxes className="h-4 w-4 text-primary" />
-                                Stock in {branchName}
+                                Stock in this store
                             </h2>
                             <p className="mt-0.5 text-[11.5px] text-muted-foreground">
-                                Live from the stock ledger — every receipt,
-                                sale, transfer and adjustment lands here.
+                                Live from the stock ledger — every receipt, sale
+                                and adjustment lands here.
                             </p>
                         </div>
                         <p className="text-[11.5px] text-muted-foreground">

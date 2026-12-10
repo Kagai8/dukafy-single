@@ -2,13 +2,6 @@ import { FilterDefinition } from '@/types/reports';
 
 export const ValuationFilters: FilterDefinition[] = [
     {
-        id: 'branch_id',
-        label: 'Branch Location',
-        type: 'select',
-        lookupKey: 'branches',
-        placeholder: 'Select Branch',
-    },
-    {
         id: 'brand_id',
         label: 'Brand',
         type: 'select',

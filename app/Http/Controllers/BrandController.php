@@ -7,7 +7,10 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
+use Maatwebsite\Excel\Concerns\FromCollection;
+use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Facades\Excel;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
@@ -202,8 +205,8 @@ class BrandController extends Controller
 
         if ($request->hasFile('logo')) {
             // 1. Delete old image if it exists
-            if ($brand->logo && \Illuminate\Support\Facades\Storage::disk('public')->exists($brand->logo)) {
-                \Illuminate\Support\Facades\Storage::disk('public')->delete($brand->logo);
+            if ($brand->logo && Storage::disk('public')->exists($brand->logo)) {
+                Storage::disk('public')->delete($brand->logo);
             }
 
             // 2. Store new image and add key back to array
@@ -250,7 +253,7 @@ class BrandController extends Controller
     public function exportSingleExcel(Brand $brand)
     {
         return Excel::download(
-            new class($brand) implements \Maatwebsite\Excel\Concerns\FromCollection, \Maatwebsite\Excel\Concerns\WithHeadings
+            new class($brand) implements FromCollection, WithHeadings
             {
                 protected $brand;
 
@@ -343,7 +346,7 @@ class BrandController extends Controller
         }
 
         return Excel::download(
-            new class($brands) implements \Maatwebsite\Excel\Concerns\FromCollection, \Maatwebsite\Excel\Concerns\WithHeadings
+            new class($brands) implements FromCollection, WithHeadings
             {
                 protected $brands;
 
@@ -430,7 +433,7 @@ class BrandController extends Controller
                     fclose($handle);
                 }
             } else {
-                $sheets = \Maatwebsite\Excel\Facades\Excel::toArray(new \stdClass, $file);
+                $sheets = Excel::toArray(new \stdClass, $file);
                 $rawRows = $sheets[0] ?? [];
                 if ($rawRows !== []) {
                     $headerRow = array_shift($rawRows);
@@ -559,7 +562,7 @@ class BrandController extends Controller
      */
     private function uniqueSlug(string $name, ?int $ignoreId = null): string
     {
-        $base = \Illuminate\Support\Str::slug($name) ?: 'brand';
+        $base = Str::slug($name) ?: 'brand';
         $slug = $base;
         $suffix = 2;
 

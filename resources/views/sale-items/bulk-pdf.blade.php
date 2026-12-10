@@ -18,8 +18,7 @@
                 <th width="10%" class="amount-cell">Unit Price</th>
                 <th width="12%" class="amount-cell">Total</th>
                 <th width="12%">Ref</th>
-                <th width="10%">Branch</th>
-                <th width="8%">Customer</th>
+                <th width="10%">Customer</th>
             </tr>
         </thead>
         <tbody>
@@ -36,7 +35,6 @@
                     <td class="amount-cell">{{ number_format($item->unit_price, 2) }}</td>
                     <td class="amount-cell" style="color: #047857;">{{ number_format($item->total_price, 2) }}</td>
                     <td class="ref-cell">{{ $item->sale->reference_no }}</td>
-                    <td>{{ $item->sale->branch->name ?? '-' }}</td>
                     <td>{{ $item->sale->customer->name ?? 'Walk-in' }}</td>
                 </tr>
             @endforeach
@@ -47,7 +45,7 @@
                 <td class="amount-cell">{{ number_format($items->sum('quantity')) }}</td>
                 <td></td>
                 <td class="amount-cell">{{ number_format($items->sum('total_price'), 2) }}</td>
-                <td colspan="3"></td>
+                <td colspan="2"></td>
             </tr>
         </tfoot>
     </table>

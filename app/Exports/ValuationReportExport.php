@@ -2,6 +2,7 @@
 
 namespace App\Exports;
 
+use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
 use Maatwebsite\Excel\Concerns\WithHeadings;
@@ -26,7 +27,7 @@ class ValuationReportExport implements FromCollection, ShouldAutoSize, WithHeadi
     }
 
     /**
-     * @return \Illuminate\Support\Collection
+     * @return Collection
      */
     public function collection()
     {
@@ -40,13 +41,13 @@ class ValuationReportExport implements FromCollection, ShouldAutoSize, WithHeadi
     {
         return match ($this->tab) {
             'movement' => [
-                'Date', 'Reference #', 'Product', 'Source Branch', 'Destination Branch', 'Quantity', 'Status',
+                'Date', 'Reference #', 'Product', 'Quantity', 'Status',
             ],
             'adjustments' => [
-                'Date', 'Product', 'Branch', 'Reason', 'Qty Before', 'Adj Qty', 'Qty After', 'Value Impact (KSh)', 'Notes',
+                'Date', 'Product', 'Reason', 'Qty Before', 'Adj Qty', 'Qty After', 'Value Impact (KSh)', 'Notes',
             ],
             default => [
-                'Product Name', 'Branch', 'Buying Price (KSh)', 'Retail Price (KSh)', 'Current Stock', 'Total Asset Value (KSh)',
+                'Product Name', 'Buying Price (KSh)', 'Retail Price (KSh)', 'Current Stock', 'Total Asset Value (KSh)',
             ],
         };
     }
@@ -61,15 +62,12 @@ class ValuationReportExport implements FromCollection, ShouldAutoSize, WithHeadi
                 $row->created_at ? $row->created_at->format('d M Y H:i') : '-',
                 $row->reference_number,
                 $row->product_name,
-                $row->source_name,
-                $row->destination_name,
                 $row->quantity,
                 ucfirst($row->status),
             ],
             'adjustments' => [
                 $row->created_at ? $row->created_at->format('d M Y H:i') : '-',
                 $row->product_name,
-                $row->branch_name,
                 $row->reason_name ?? 'N/A',
                 $row->old_stock,
                 $row->adjusted_qty,
@@ -79,7 +77,6 @@ class ValuationReportExport implements FromCollection, ShouldAutoSize, WithHeadi
             ],
             default => [
                 $row->product_name,
-                $row->branch_name,
                 number_format($row->buying_price, 2, '.', ''),
                 number_format($row->retail_price, 2, '.', ''),
                 $row->current_stock,

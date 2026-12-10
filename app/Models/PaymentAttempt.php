@@ -9,8 +9,7 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
 class PaymentAttempt extends Model
 {
     protected $fillable = [
-        'branch_id',
-        'branch_payment_setting_id',
+        'payment_setting_id',
         'method',
         'provider',
         'amount',
@@ -38,7 +37,7 @@ class PaymentAttempt extends Model
 
     public function setting(): BelongsTo
     {
-        return $this->belongsTo(BranchPaymentSetting::class, 'branch_payment_setting_id');
+        return $this->belongsTo(PaymentSetting::class, 'payment_setting_id');
     }
 
     public function payable(): MorphTo

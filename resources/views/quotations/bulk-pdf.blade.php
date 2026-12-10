@@ -18,7 +18,6 @@
                 <th width="10%">Date</th>
                 <th width="12%">Quote #</th>
                 <th width="20%">Customer</th>
-                <th width="15%">Branch</th>
                 <th width="5%" class="text-right">Items</th>
                 <th width="12%">Valid Until</th>
                 <th width="14%" class="text-right">Total Amount</th>
@@ -31,7 +30,6 @@
                     <td>{{ $quote->quotation_date->format('d M Y') }}</td>
                     <td class="ref-cell">{{ $quote->quotation_number }}</td>
                     <td>{{ $quote->customer->name ?? 'Unknown Customer' }}</td>
-                    <td>{{ $quote->branch->name ?? '-' }}</td>
                     <td align="right">{{ $quote->items_count }}</td>
                     <td>{{ $quote->valid_until ? $quote->valid_until->format('d M Y') : '-' }}</td>
                     <td class="amount-cell">{{ number_format($quote->total_amount, 2) }}</td>
@@ -48,7 +46,7 @@
         </tbody>
         <tfoot>
             <tr class="total-row">
-                <td colspan="6" align="right">TOTAL POTENTIAL VALUE:</td>
+                <td colspan="5" align="right">TOTAL POTENTIAL VALUE:</td>
                 <td class="amount-cell">{{ number_format($quotations->sum('total_amount'), 2) }}</td>
                 <td></td>
             </tr>

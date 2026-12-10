@@ -11,6 +11,9 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
+use Maatwebsite\Excel\Concerns\FromCollection;
+use Maatwebsite\Excel\Concerns\ShouldAutoSize;
+use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Facades\Excel;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
@@ -263,7 +266,7 @@ class PermissionController extends Controller
     public function exportExcelSingle(Permission $permission)
     {
         return Excel::download(
-            new class($permission) implements \Maatwebsite\Excel\Concerns\FromCollection, \Maatwebsite\Excel\Concerns\ShouldAutoSize, \Maatwebsite\Excel\Concerns\WithHeadings
+            new class($permission) implements FromCollection, ShouldAutoSize, WithHeadings
             {
                 protected $permission;
 
@@ -319,7 +322,7 @@ class PermissionController extends Controller
         }
 
         return Excel::download(
-            new class($permissions) implements \Maatwebsite\Excel\Concerns\FromCollection, \Maatwebsite\Excel\Concerns\WithHeadings
+            new class($permissions) implements FromCollection, WithHeadings
             {
                 protected $permissions;
 

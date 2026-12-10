@@ -2,7 +2,6 @@
     $data = $data ?? collect();
     $stats = $stats ?? [];
     $filters = $filters ?? [];
-    $branch = $branch ?? null;
     $periodStart = ! empty($filters['start_date']) ? $filters['start_date'] : 'All time';
     $periodEnd = ! empty($filters['end_date']) ? $filters['end_date'] : 'Present';
     $statCards = [
@@ -12,7 +11,7 @@
     ];
 @endphp
 
-<x-pdf-layout doc-title="Stock Movement Report" :doc-ref="'MOV-' . now()->timestamp" :branch="$branch" :show-meta="true" :compact="false">
+<x-pdf-layout doc-title="Stock Movement Report" :doc-ref="'MOV-' . now()->timestamp" :show-meta="true" :compact="false">
     <x-slot:styles>
         .stats-table { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
         .stat-card { border: 1px solid #e2e8f0; padding: 8px 10px; background-color: #ecfdf5; }
@@ -28,8 +27,8 @@
             <td>Stock Movement</td>
             <th style="width: 18%;">Period</th>
             <td>{{ $periodStart }} to {{ $periodEnd }}</td>
-            <th style="width: 18%;">Branch Context</th>
-            <td>{{ $branch->name ?? 'All Branches' }}</td>
+            <th style="width: 18%;">Store</th>
+            <td>{{ \App\Models\CompanySetting::active()?->name ?? 'Store' }}</td>
         </tr>
     </table>
 
@@ -57,8 +56,6 @@
                     <th>Date</th>
                     <th>Ref #</th>
                     <th>Product</th>
-                    <th>Source Branch</th>
-                    <th>Destination Branch</th>
                     <th class="text-right">Qty</th>
                     <th>Status</th>
                 </tr>
@@ -72,8 +69,6 @@
                         <td>{{ optional($row->created_at)->format('d/m/Y') ?? '—' }}</td>
                         <td class="code-cell">{{ $row->reference_number ?? '—' }}</td>
                         <td>{{ $row->product_name ?? '—' }}</td>
-                        <td>{{ $row->source_name ?? '—' }}</td>
-                        <td>{{ $row->destination_name ?? '—' }}</td>
                         <td class="text-right">{{ number_format((float) ($row->quantity ?? 0)) }}</td>
                         <td>
                             <span class="badge {{ $status === 'received' ? 'badge-received' : 'badge-pending' }}">

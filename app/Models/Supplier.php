@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 /**
  * App\Models\Supplier
@@ -17,8 +19,8 @@ use Illuminate\Database\Eloquent\Model;
  * @property string|null $email
  * @property string|null $address
  * @property bool $is_active
- * @property \Illuminate\Support\Carbon|null $created_at
- * @property \Illuminate\Support\Carbon|null $updated_at
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
  *
  * @method static \Illuminate\Database\Eloquent\Builder<static> newModelQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static> newQuery()
@@ -56,7 +58,7 @@ class Supplier extends Model
         $blockers = [];
 
         // 1. Check for linked Products (primary or secondary supplier)
-        $productCount = \Illuminate\Support\Facades\DB::table('product_supplier')
+        $productCount = DB::table('product_supplier')
             ->where('supplier_id', $this->id)
             ->count();
         if ($productCount > 0) {
@@ -64,19 +66,19 @@ class Supplier extends Model
         }
 
         // 3. Check for Purchase Orders
-        $poCount = \App\Models\PurchaseOrder::where('supplier_id', $this->id)->count();
+        $poCount = PurchaseOrder::where('supplier_id', $this->id)->count();
         if ($poCount > 0) {
             $blockers[] = "{$poCount} purchase order(s) are linked to this supplier.";
         }
 
         // 4. Check for Supplier Returns (credit owed or already settled)
-        $returnCount = \App\Models\SupplierReturn::where('supplier_id', $this->id)->count();
+        $returnCount = SupplierReturn::where('supplier_id', $this->id)->count();
         if ($returnCount > 0) {
             $blockers[] = "{$returnCount} supplier return(s) are linked to this supplier.";
         }
 
         // 5. Check for Delivery Schedules
-        $scheduleCount = \App\Models\SupplierDeliverySchedule::where('supplier_id', $this->id)->count();
+        $scheduleCount = SupplierDeliverySchedule::where('supplier_id', $this->id)->count();
         if ($scheduleCount > 0) {
             $blockers[] = "{$scheduleCount} delivery schedule(s) are linked to this supplier.";
         }

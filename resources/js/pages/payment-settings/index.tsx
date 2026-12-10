@@ -56,7 +56,7 @@ const breadcrumbs: BreadcrumbItem[] = [
     { title: 'Payments', href: '/settings/payments' },
 ];
 
-interface BranchPaymentSetting {
+interface PaymentSettingEntry {
     id: number;
     method: PaymentSettingMethod;
     provider: string | null;
@@ -137,22 +137,22 @@ const callbackIsPublic = (url: string) =>
 export default function Index({
     settings,
     drawer,
-    branch,
+    store,
 }: {
-    settings: BranchPaymentSetting[];
+    settings: PaymentSettingEntry[];
     drawer: DrawerSettings;
-    branch: { id: number; name: string };
+    store: { name: string };
 }) {
     const { flash } = usePage<{
         flash?: { success?: string; error?: string };
     }>().props;
 
     const [method, setMethod] = useState<PaymentSettingMethod | null>(null);
-    const [editing, setEditing] = useState<BranchPaymentSetting | null>(null);
+    const [editing, setEditing] = useState<PaymentSettingEntry | null>(null);
     const [confirmDelete, setConfirmDelete] =
-        useState<BranchPaymentSetting | null>(null);
+        useState<PaymentSettingEntry | null>(null);
     const [confirmRotate, setConfirmRotate] =
-        useState<BranchPaymentSetting | null>(null);
+        useState<PaymentSettingEntry | null>(null);
 
     const form = useForm<typeof DEFAULT_DATA>({ ...DEFAULT_DATA });
 
@@ -271,7 +271,7 @@ export default function Index({
     }, [flash]);
 
     const byMethod = useMemo(() => {
-        const map = new Map<PaymentSettingMethod, BranchPaymentSetting>();
+        const map = new Map<PaymentSettingMethod, PaymentSettingEntry>();
         (settings ?? []).forEach((setting) => map.set(setting.method, setting));
         return map;
     }, [settings]);
@@ -338,7 +338,7 @@ export default function Index({
         });
     };
 
-    const runTest = (setting: BranchPaymentSetting) => {
+    const runTest = (setting: PaymentSettingEntry) => {
         router.post(
             route('payment-settings.test', setting.id),
             {},
@@ -346,7 +346,7 @@ export default function Index({
         );
     };
 
-    const toggleActive = (setting: BranchPaymentSetting) => {
+    const toggleActive = (setting: PaymentSettingEntry) => {
         router.patch(
             route('payment-settings.toggle', setting.id),
             {},
@@ -411,14 +411,14 @@ export default function Index({
 
             <div className="flex h-full flex-1 flex-col gap-5 p-4 lg:p-6">
                 <PageHeader
-                    eyebrow="Branch settings"
+                    eyebrow="Store settings"
                     title="Payment settings"
-                    description="Cash, card and M-Pesa at this counter. Each branch configures its own shortcode, credentials and callback — no code changes when details change."
+                    description="Cash, card and M-Pesa at this counter. The store configures its own shortcode, credentials and callback — no code changes when details change."
                 >
                     <div className="mt-3 flex flex-wrap items-center gap-2 text-[11.5px]">
                         <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 font-medium text-muted-foreground">
                             <span className="h-1.5 w-1.5 rounded-full bg-primary" />
-                            {branch?.name ?? 'This branch'}
+                            {store?.name ?? 'This store'}
                         </span>
                         <span className="text-muted-foreground">
                             {Math.min(
@@ -432,7 +432,7 @@ export default function Index({
 
                 <InlineAlert
                     tone="info"
-                    title="Credentials stay on this branch"
+                    title="Credentials stay with this store"
                     description="Secrets are encrypted at rest and never shown again after saving. Daraja calls back over public HTTPS — in development, set an ngrok address in the M-Pesa form so confirmations reach this app."
                 />
 
@@ -1211,15 +1211,15 @@ export default function Index({
                             ) : (
                                 <p className="mt-2 text-[10.5px] leading-snug text-muted-foreground">
                                     {drawer.secret_set
-                                        ? 'Saved on this branch. Reveal it to paste into the bridge config.'
+                                        ? 'Saved for this store. Reveal it to paste into the bridge config.'
                                         : 'Created the first time you save. The bridge needs it to verify tickets.'}
                                 </p>
                             )}
 
                             <p className="mt-3 border-t border-border pt-3 text-[10.5px] leading-snug text-muted-foreground">
-                                Tickets are signed per branch and expire after
-                                60 seconds. The bridge rejects replays, so a
-                                ticket cannot open the drawer twice.
+                                Tickets are signed for this store and expire
+                                after 60 seconds. The bridge rejects replays, so
+                                a ticket cannot open the drawer twice.
                             </p>
                         </div>
                     </form>
@@ -1267,7 +1267,7 @@ export default function Index({
                     if (!open) setConfirmDelete(null);
                 }}
                 title={`Remove ${confirmDelete ? methodLabel(confirmDelete.method) : 'method'}?`}
-                description="The method disappears from the payment sheet at this branch. Past payments and their records stay intact."
+                description="The method disappears from the payment sheet at this store. Past payments and their records stay intact."
                 confirmLabel="Remove method"
                 onConfirm={deleteSetting}
             />

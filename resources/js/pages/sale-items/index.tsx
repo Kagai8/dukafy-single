@@ -36,7 +36,6 @@ interface SaleItem {
     price_category: string;
     reference_no: string;
     customer_name: string;
-    branch_name: string;
     source_type: string;
 }
 
@@ -223,7 +222,7 @@ export default function Index({
                 <PageHeader
                     title="Sale items"
                     count={totalCount}
-                    description="Every product line sold, with its price type and branch context. Use this to audit what actually moved."
+                    description="Every product line sold, with its price type and store context. Use this to audit what actually moved."
                 />
 
                 <StatStrip columns={3}>
@@ -255,15 +254,15 @@ export default function Index({
                         Item lines
                     </h2>
                     <p className="text-xs text-muted-foreground">
-                        Search by product, branch, price type or reference, then
-                        select rows to export.
+                        Search by product, price type or reference, then select
+                        rows to export.
                     </p>
                 </div>
 
                 <ModuleToolbar
                     search={filterForm.data.search}
                     onSearchChange={handleSearchChange}
-                    searchPlaceholder="Search product, branch, price type or ref…"
+                    searchPlaceholder="Search product, price type or ref…"
                     onClear={handleReset}
                     activeFilterCount={activeFilterCount}
                     onOpenFilters={() => setFilterDrawerOpen(true)}

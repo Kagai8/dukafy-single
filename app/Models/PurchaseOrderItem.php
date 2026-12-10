@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 
 /**
  * App\Models\PurchaseOrderItem
@@ -11,16 +12,16 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * QA-GENERATED: generated from the live schema. Re-run the generator after a migration.
  *
  * @property int $id
- * @property \Illuminate\Support\Carbon|null $created_at
- * @property \Illuminate\Support\Carbon|null $updated_at
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
  * @property int $purchase_order_id
  * @property int $product_id
  * @property float $quantity_ordered
  * @property float $quantity_received
  * @property float $unit_cost
  * @property float $total_cost
- * @property-read \App\Models\Product|null $product
- * @property-read \App\Models\PurchaseOrder|null $purchaseOrder
+ * @property-read Product|null $product
+ * @property-read PurchaseOrder|null $purchaseOrder
  *
  * @method static \Illuminate\Database\Eloquent\Builder<static> newModelQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static> newQuery()
@@ -52,7 +53,7 @@ class PurchaseOrderItem extends Model
 
     // Relationships
     /**
-     * @return BelongsTo<\App\Models\PurchaseOrder, $this>
+     * @return BelongsTo<PurchaseOrder, $this>
      */
     public function purchaseOrder(): BelongsTo
     {
@@ -60,7 +61,7 @@ class PurchaseOrderItem extends Model
     }
 
     /**
-     * @return BelongsTo<\App\Models\Product, $this>
+     * @return BelongsTo<Product, $this>
      */
     public function product(): BelongsTo
     {

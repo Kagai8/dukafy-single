@@ -6,6 +6,7 @@ use App\Models\AdjustmentReason;
 use App\Models\Customer;
 use App\Models\Stock;
 use Illuminate\Support\Facades\Route;
+use Spatie\Permission\Models\Permission;
 
 /**
  * QA smoke sweep: every GET endpoint the UI can reach must render (or redirect)
@@ -70,7 +71,7 @@ class SmokeRoutesTest extends QaTestCase
         $stock = Stock::withoutGlobalScopes()->where('product_id', $this->productA->id)->firstOrFail();
         $reason = AdjustmentReason::where('name', 'Goods Received')->firstOrFail();
         $customer = Customer::where('id', $this->customer->id)->firstOrFail();
-        $permission = \Spatie\Permission\Models\Permission::query()->firstOrFail();
+        $permission = Permission::query()->firstOrFail();
 
         $targets = [
             'brands.show' => ['brand' => $this->brand->id],
@@ -91,7 +92,6 @@ class SmokeRoutesTest extends QaTestCase
             'adjustmentreasons.show' => ['adjustmentreason' => $reason->id],
             'adjustmentreasons.edit' => ['adjustmentreason' => $reason->id],
             'permissions.show' => ['permission' => $permission->id],
-            'stock-transfers.create' => [],
             'purchase-orders.create' => [],
         ];
 
@@ -101,7 +101,7 @@ class SmokeRoutesTest extends QaTestCase
         foreach ($targets as $name => $params) {
             // Resource actions that no controller implements are intentionally
             // absent from the route table; skip rather than fail.
-            if (! \Illuminate\Support\Facades\Route::has($name)) {
+            if (! Route::has($name)) {
                 continue;
             }
 

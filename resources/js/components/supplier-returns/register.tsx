@@ -33,7 +33,6 @@ const columns: TableColumn[] = [
     },
     { label: 'Date', key: 'return_date', type: 'date' },
     { label: 'Supplier', key: 'supplier' },
-    { label: 'Branch', key: 'branch' },
     { label: 'Reference', key: 'source_reference', className: 'font-mono' },
     { label: 'Credit', key: 'credit_status', type: 'status' },
     { label: 'Credit ref', key: 'credit_reference', className: 'font-mono' },
@@ -57,17 +56,16 @@ const actions: ActionConfig[] = [{ label: 'View', icon: Eye }];
 
 interface SupplierReturnsRegisterProps extends SupplierReturnsPageProps {
     /** Set when embedded in the Warehousing board; keeps visits on the tab. */
-    board?: { branch: number };
+    board?: boolean | Record<string, unknown>;
 }
 
 export function SupplierReturnsRegister({
     returns,
     stats,
-    branches,
     suppliers,
     products,
     reasons,
-    branch_stocks,
+    stock = [],
     filters,
     can,
     board,
@@ -77,9 +75,6 @@ export function SupplierReturnsRegister({
     }>().props;
 
     const [search, setSearch] = useState(filters.search ?? '');
-    const [branchId, setBranchId] = useState(
-        board || !filters.branch_id ? '' : String(filters.branch_id),
-    );
     const [creditStatus, setCreditStatus] = useState(
         filters.credit_status ?? '',
     );
@@ -105,19 +100,15 @@ export function SupplierReturnsRegister({
 
     useEffect(() => {
         setSearch(filters.search ?? '');
-        if (!board) {
-            setBranchId(filters.branch_id ? String(filters.branch_id) : '');
-        }
         setCreditStatus(filters.credit_status ?? '');
         setStatus(filters.status ?? '');
         setDateFrom(filters.date_from ?? '');
         setDateTo(filters.date_to ?? '');
-    }, [filters, board]);
+    }, [filters]);
 
     const buildQuery = (overrides: Record<string, string> = {}) => {
         const query: Record<string, string> = {
             search,
-            ...(board ? {} : { branch_id: branchId }),
             credit_status: creditStatus,
             status,
             date_from: dateFrom,
@@ -135,11 +126,7 @@ export function SupplierReturnsRegister({
         const options = { preserveState: true, preserveScroll: true };
 
         if (board) {
-            router.get(
-                '/warehousing',
-                { branch: board.branch, tab: 'returns', ...query },
-                options,
-            );
+            router.get('/warehousing', { tab: 'returns', ...query }, options);
 
             return;
         }
@@ -149,7 +136,6 @@ export function SupplierReturnsRegister({
 
     const resetFilters = () => {
         setSearch('');
-        setBranchId('');
         setCreditStatus('');
         setStatus('');
         setDateFrom('');
@@ -158,7 +144,7 @@ export function SupplierReturnsRegister({
         if (board) {
             router.get(
                 '/warehousing',
-                { branch: board.branch, tab: 'returns' },
+                { tab: 'returns' },
                 { preserveState: true, preserveScroll: true },
             );
 
@@ -173,29 +159,11 @@ export function SupplierReturnsRegister({
     };
 
     const activeFilterCount =
-        (branchId ? 1 : 0) +
         (creditStatus ? 1 : 0) +
         (status ? 1 : 0) +
         (dateFrom || dateTo ? 1 : 0);
 
     const filterFields: FilterField[] = [
-        ...(branches.length > 1
-            ? [
-                  {
-                      type: 'select' as const,
-                      key: 'branch_id',
-                      label: 'Branch',
-                      placeholder: 'All branches',
-                      options: [
-                          { label: 'All branches', value: '' },
-                          ...branches.map((branch) => ({
-                              label: branch.name,
-                              value: String(branch.id),
-                          })),
-                      ],
-                  },
-              ]
-            : []),
         {
             type: 'select',
             key: 'credit_status',
@@ -227,7 +195,6 @@ export function SupplierReturnsRegister({
     ];
 
     const drawerValues: FilterValues = {
-        branch_id: branchId,
         credit_status: creditStatus,
         status,
         date_from: dateFrom,
@@ -235,13 +202,11 @@ export function SupplierReturnsRegister({
     };
 
     const handleApplyFilters = (values: FilterValues) => {
-        setBranchId(values.branch_id ?? '');
         setCreditStatus(values.credit_status ?? '');
         setStatus(values.status ?? '');
         setDateFrom(values.date_from ?? '');
         setDateTo(values.date_to ?? '');
         visit({
-            branch_id: values.branch_id ?? '',
             credit_status: values.credit_status ?? '',
             status: values.status ?? '',
             date_from: values.date_from ?? '',
@@ -371,7 +336,7 @@ export function SupplierReturnsRegister({
                 open={filterDrawerOpen}
                 onOpenChange={setFilterDrawerOpen}
                 title="Filter supplier returns"
-                description="Narrow the register by branch, credit state, status or date."
+                description="Narrow the register by credit state, status or date."
                 fields={filterFields}
                 value={drawerValues}
                 onApply={handleApplyFilters}
@@ -381,14 +346,10 @@ export function SupplierReturnsRegister({
             <CreateSupplierReturnDialog
                 open={createOpen}
                 onOpenChange={setCreateOpen}
-                branches={branches}
                 suppliers={suppliers}
                 products={products}
                 reasons={reasons}
-                branchStocks={branch_stocks}
-                defaultBranchId={
-                    branchId ? Number(branchId) : (branches[0]?.id ?? null)
-                }
+                stockLevels={stock}
             />
 
             <SupplierReturnDetailDialog

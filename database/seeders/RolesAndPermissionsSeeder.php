@@ -15,7 +15,6 @@ class RolesAndPermissionsSeeder extends Seeder
         app()[PermissionRegistrar::class]->forgetCachedPermissions();
 
         $this->call([
-            BranchSeeder::class,
             PermissionsSeeder::class,
             AdjustmentReasonSeeder::class,
             ExpenseCategorySeeder::class,

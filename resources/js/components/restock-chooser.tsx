@@ -1,6 +1,5 @@
 import { router, usePage } from '@inertiajs/react';
 import {
-    ArrowLeftRight,
     ArrowRight,
     ClipboardCheck,
     PackageSearch,
@@ -17,10 +16,8 @@ import { hasPermission } from '@/utilis/authorization';
 
 export type RestockTarget = {
     product_id: number;
-    branch_id?: number | null;
     name: string;
     sku?: string | null;
-    branch_name?: string | null;
     current_stock: number;
     reorder_level?: number | null;
     reorder_quantity?: number | null;
@@ -40,12 +37,10 @@ export default function RestockChooser({
     target,
     onClose,
 }: RestockChooserProps) {
-    const { auth, warehousing } = usePage<{
+    const { auth } = usePage<{
         auth?: { permissions?: string[] };
-        warehousing?: { pack_only?: boolean };
     }>().props;
     const permissions = auth?.permissions ?? [];
-    const packOnly = !!warehousing?.pack_only;
 
     const options = [
         {
@@ -57,17 +52,6 @@ export default function RestockChooser({
             permission: 'access-purchase-orders',
             href: '/purchase-orders',
             prefill: true,
-        },
-        {
-            key: 'transfer',
-            title: packOnly ? 'Warehouse dispatch' : 'Stock transfer',
-            description: packOnly
-                ? 'Create a dispatch from the source branch on the warehouse board.'
-                : 'Move stock you already own from another branch or warehouse.',
-            icon: ArrowLeftRight,
-            permission: 'access-stock-transfers',
-            href: packOnly ? '/warehousing?tab=dispatch' : '/stock-transfers',
-            prefill: !packOnly,
         },
         {
             key: 'adjustment',
@@ -100,10 +84,6 @@ export default function RestockChooser({
             product_id: String(target.product_id),
         });
 
-        if (target.branch_id) {
-            params.set('branch_id', String(target.branch_id));
-        }
-
         const separator = href.includes('?') ? '&' : '?';
         router.visit(`${href}${separator}${params.toString()}`);
     };
@@ -127,9 +107,6 @@ export default function RestockChooser({
                                         {target.reorder_level
                                             ? ` · reorder at ${formatQty(target.reorder_level)}`
                                             : ''}
-                                        {target.branch_name
-                                            ? ` · ${target.branch_name}`
-                                            : ''}
                                     </>
                                 ) : (
                                     'Choose how this stock arrives.'
@@ -147,8 +124,8 @@ export default function RestockChooser({
                     {options.length === 0 ? (
                         <p className="rounded-xl border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">
                             You don't have access to a stock inflow module. Ask
-                            an administrator to grant purchase order, transfer
-                            or adjustment access.
+                            an administrator to grant purchase order or
+                            adjustment access.
                         </p>
                     ) : (
                         options.map((option) => {

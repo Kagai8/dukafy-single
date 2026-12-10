@@ -78,8 +78,8 @@ export interface FieldGroup {
 }
 
 interface UserContext {
-    branch_id: number | null;
     is_global_user: boolean;
+    roles?: string[] | null;
     id?: number;
 }
 

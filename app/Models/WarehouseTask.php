@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use App\Models\Scopes\BranchScope;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
@@ -64,7 +63,6 @@ class WarehouseTask extends Model
     public const CLOSED_STATUSES = [self::STATUS_DONE, self::STATUS_CANCELLED];
 
     protected $fillable = [
-        'branch_id',
         'type',
         'title',
         'instructions',
@@ -89,16 +87,6 @@ class WarehouseTask extends Model
         'started_at' => 'datetime',
         'completed_at' => 'datetime',
     ];
-
-    protected static function booted(): void
-    {
-        static::addGlobalScope(new BranchScope);
-    }
-
-    public function branch(): BelongsTo
-    {
-        return $this->belongsTo(Branch::class);
-    }
 
     public function location(): BelongsTo
     {

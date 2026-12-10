@@ -61,8 +61,8 @@
                     <div class="value" style="font-family: monospace;">{{ $item->sale->reference_no }}</div>
                 </td>
                 <td width="33%">
-                    <div class="label">Branch Branch</div>
-                    <div class="value">{{ $item->sale->branch->name ?? '-' }}</div>
+                    <div class="label">Store</div>
+                    <div class="value">{{ \App\Models\CompanySetting::active()?->name ?? '-' }}</div>
                 </td>
                 <td width="33%">
                     <div class="label">Transaction Date</div>

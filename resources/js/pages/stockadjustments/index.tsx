@@ -42,7 +42,6 @@ interface StockAdjustment {
     new_stock: number;
     product_name: string;
     product_sku?: string | null;
-    branch_name: string;
     adjusted_by: string;
     created_at: string;
 }
@@ -301,7 +300,7 @@ export default function StockAdjustmentIndex({
                 <ModuleToolbar
                     search={filtersForm.search}
                     onSearchChange={handleSearchChange}
-                    searchPlaceholder="Search product, branch, reason or staff…"
+                    searchPlaceholder="Search product, reason or staff…"
                     onClear={handleReset}
                     activeFilterCount={activeFilterCount}
                     onOpenFilters={() => setFilterDrawerOpen(true)}

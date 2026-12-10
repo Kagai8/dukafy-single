@@ -2,7 +2,6 @@
     $data = $data ?? collect();
     $stats = $stats ?? [];
     $filters = $filters ?? [];
-    $branch = $branch ?? null;
     $periodStart = ! empty($filters['start_date']) ? $filters['start_date'] : 'All time';
     $periodEnd = ! empty($filters['end_date']) ? $filters['end_date'] : 'Present';
     $statCards = [
@@ -12,7 +11,7 @@
     ];
 @endphp
 
-<x-pdf-layout doc-title="Valuation Report" :doc-ref="'VAL-' . now()->timestamp" :branch="$branch" :show-meta="true" :compact="false">
+<x-pdf-layout doc-title="Valuation Report" :doc-ref="'VAL-' . now()->timestamp" :show-meta="true" :compact="false">
     <x-slot:styles>
         .stats-table { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
         .stat-card { border: 1px solid #e2e8f0; padding: 8px 10px; background-color: #ecfdf5; }
@@ -26,8 +25,8 @@
             <td>Valuation BI</td>
             <th style="width: 18%;">Period</th>
             <td>{{ $periodStart }} to {{ $periodEnd }}</td>
-            <th style="width: 18%;">Branch Scope</th>
-            <td>{{ $branch->name ?? 'All Branches' }}</td>
+            <th style="width: 18%;">Store</th>
+            <td>{{ \App\Models\CompanySetting::active()?->name ?? 'Store' }}</td>
         </tr>
     </table>
 
@@ -60,7 +59,6 @@
                 <tr>
                     <th width="4%">#</th>
                     <th>Product</th>
-                    <th>Branch</th>
                     <th class="text-right">Buying Price</th>
                     <th class="text-right">Retail Price</th>
                     <th class="text-right">Stock</th>
@@ -72,7 +70,6 @@
                     <tr>
                         <td align="center">{{ $loop->iteration }}</td>
                         <td class="font-bold">{{ $row->product_name ?? '—' }}</td>
-                        <td>{{ $row->branch_name ?? '—' }}</td>
                         <td class="text-right">{{ number_format((float) ($row->buying_price ?? 0), 2) }}</td>
                         <td class="text-right">{{ number_format((float) ($row->retail_price ?? 0), 2) }}</td>
                         <td class="text-right">{{ number_format((float) ($row->current_stock ?? 0)) }}</td>

@@ -1,6 +1,5 @@
 <x-pdf-receipt
-    doc-title="Sales Receipt"
-    :branch="$sale->branch">
+    doc-title="Sales Receipt">
 
     <table class="meta">
         <tr>

@@ -18,7 +18,6 @@ import { Textarea } from '@/components/ui/textarea';
 import { hasPermission } from '@/utilis/authorization';
 import { usePage } from '@inertiajs/react';
 import {
-    Store as Branch,
     CalendarDays,
     CheckCircle2,
     Download,
@@ -27,6 +26,7 @@ import {
     MapPin,
     Pencil,
     Phone,
+    Store as StoreIcon,
     X,
 } from 'lucide-react';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -213,7 +213,7 @@ const fieldIcon = (field: FieldProps) => {
         key.includes('city')
     )
         return MapPin;
-    if (key.includes('type')) return Branch;
+    if (key.includes('type')) return StoreIcon;
     return Info;
 };
 
@@ -322,7 +322,7 @@ export const SimpleModalForm: React.FC<SimpleModalFormProps> = ({
             : typeof data.is_active === 'boolean'
               ? data.is_active
               : undefined;
-    const IdentityIcon = identityIcon ?? Branch;
+    const IdentityIcon = identityIcon ?? StoreIcon;
     const isView = mode === 'view';
 
     const handleSingleFileChange = (

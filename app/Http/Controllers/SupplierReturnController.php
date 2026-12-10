@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Models\AdjustmentReason;
-use App\Models\Branch;
 use App\Models\Product;
 use App\Models\PurchaseOrder;
 use App\Models\PurchaseOrderItem;
@@ -12,7 +11,7 @@ use App\Models\SupplierReturnItem;
 use App\Support\Quantity;
 use App\Support\StockLedger;
 use App\Support\SupplierReturnRegister;
-use App\Support\WarehouseScope;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -27,17 +26,8 @@ use RuntimeException;
  */
 class SupplierReturnController extends Controller
 {
-    public function index(Request $request): Response|\Illuminate\Http\RedirectResponse
+    public function index(Request $request): Response|RedirectResponse
     {
-        // Warehouse-console users work the register inside the board, where
-        // the Returns tab keeps it next to inbound and dispatch.
-        if (
-            WarehouseScope::replacesTransferScreens($request->user())
-            && $request->user()->can('access-supplier-returns')
-        ) {
-            return redirect('/warehousing?tab=returns');
-        }
-
         return Inertia::render('supplier-returns/index', SupplierReturnRegister::payload($request));
     }
 
@@ -48,14 +38,12 @@ class SupplierReturnController extends Controller
     {
         $data = $request->validate([
             'q' => ['required', 'string', 'min:1', 'max:60'],
-            'branch_id' => ['nullable', 'integer'],
         ]);
 
         $orders = PurchaseOrder::query()
             ->with(['supplier:id,name', 'items.product:id,name,sku'])
             ->where('po_number', 'ilike', '%'.trim($data['q']).'%')
             ->whereIn('status', [PurchaseOrder::STATUS_PARTIAL, PurchaseOrder::STATUS_RECEIVED])
-            ->when($data['branch_id'] ?? null, fn ($query, $branch) => $query->where('branch_id', $branch))
             ->orderByDesc('order_date')
             ->limit(8)
             ->get();
@@ -93,7 +81,6 @@ class SupplierReturnController extends Controller
     public function store(Request $request)
     {
         $data = $request->validate([
-            'branch_id' => ['required', 'integer'],
             'supplier_id' => ['nullable', 'integer', 'exists:suppliers,id'],
             'purchase_order_id' => ['nullable', 'integer'],
             'reason' => ['nullable', 'string', 'max:255'],
@@ -105,12 +92,10 @@ class SupplierReturnController extends Controller
             'items.*.unit_cost' => ['nullable', 'numeric', 'min:0'],
         ]);
 
-        $branch = $this->entitledBranch($request, (int) $data['branch_id']);
         $order = null;
 
         if (! empty($data['purchase_order_id'])) {
             $order = PurchaseOrder::query()->with('items.product')->find((int) $data['purchase_order_id']);
-            abort_unless($order && (int) $order->branch_id === (int) $branch->id, 403, 'That purchase order belongs to another branch.');
             abort_unless(
                 in_array($order->status, [PurchaseOrder::STATUS_PARTIAL, PurchaseOrder::STATUS_RECEIVED], true),
                 422,
@@ -122,11 +107,10 @@ class SupplierReturnController extends Controller
         $total = round(array_sum(array_column($lines, 'amount')), 2);
 
         try {
-            $return = DB::transaction(function () use ($request, $data, $branch, $order, $lines, $total) {
+            $return = DB::transaction(function () use ($request, $data, $order, $lines, $total) {
                 $reason = AdjustmentReason::where('slug', 'supplier-return')->first();
 
                 $return = SupplierReturn::create([
-                    'branch_id' => $branch->id,
                     'supplier_id' => $order?->supplier_id ?? $data['supplier_id'] ?? null,
                     'user_id' => $request->user()->id,
                     'purchase_order_id' => $order?->id,
@@ -151,7 +135,6 @@ class SupplierReturnController extends Controller
 
                     StockLedger::post(
                         (int) $line['product_id'],
-                        (int) $branch->id,
                         -1 * Quantity::normalize($line['quantity']),
                         StockLedger::SUPPLIER_RETURN,
                         $return,
@@ -179,8 +162,6 @@ class SupplierReturnController extends Controller
 
     public function cancel(Request $request, SupplierReturn $supplierReturn)
     {
-        $this->entitledBranch($request, (int) $supplierReturn->branch_id);
-
         abort_unless(
             $supplierReturn->status === SupplierReturn::STATUS_ACTIVE,
             422,
@@ -197,7 +178,6 @@ class SupplierReturnController extends Controller
                 foreach ($supplierReturn->items as $item) {
                     StockLedger::post(
                         (int) $item->product_id,
-                        (int) $supplierReturn->branch_id,
                         Quantity::normalize($item->quantity),
                         StockLedger::SUPPLIER_RETURN_CANCELLED,
                         $supplierReturn,
@@ -227,8 +207,6 @@ class SupplierReturnController extends Controller
      */
     public function receiveCredit(Request $request, SupplierReturn $supplierReturn)
     {
-        $this->entitledBranch($request, (int) $supplierReturn->branch_id);
-
         abort_unless(
             $supplierReturn->status === SupplierReturn::STATUS_ACTIVE
                 && $supplierReturn->credit_status === SupplierReturn::CREDIT_PENDING,
@@ -336,24 +314,5 @@ class SupplierReturnController extends Controller
         }
 
         return $lines;
-    }
-
-    private function entitledBranch(Request $request, int $branchId): Branch
-    {
-        $query = Branch::query()->whereKey($branchId);
-
-        if (! $request->user()->isGlobal()) {
-            $query->whereKey($request->user()->branch_id ?? 0);
-        }
-
-        $branch = $query->first();
-
-        abort_unless(
-            $branch && $branch->holds_stock,
-            403,
-            'Supplier returns need a branch that holds stock.',
-        );
-
-        return $branch;
     }
 }

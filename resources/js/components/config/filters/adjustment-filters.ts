@@ -2,13 +2,6 @@ import { FilterDefinition } from '@/types/reports';
 
 export const AdjustmentFilters: FilterDefinition[] = [
     {
-        id: 'branch_id',
-        label: 'Warehouse/Branch',
-        type: 'select',
-        lookupKey: 'branches',
-        placeholder: 'Select Location',
-    },
-    {
         id: 'product_id',
         label: 'Product',
         type: 'select',

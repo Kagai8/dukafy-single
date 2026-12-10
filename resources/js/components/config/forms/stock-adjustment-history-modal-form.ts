@@ -11,14 +11,6 @@ const fields: FieldProps[] = [
         viewOnly: true,
     },
     {
-        id: 'history-branch',
-        key: 'branch_name',
-        name: 'branch_name',
-        label: 'Branch',
-        type: 'text',
-        viewOnly: true,
-    },
-    {
         id: 'history-movement',
         key: 'movement_label',
         name: 'movement_label',

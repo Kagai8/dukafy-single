@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 #
-# Multi-stage build for the Multi-Store app.
+# Multi-stage build for the Duka-Fy single-store app.
 #
 #   stage "build"   : PHP 8.4 + Node 26 -> composer deps, npm deps, compiled assets
 #   stage "runtime" : PHP 8.4 + Apache   -> lean image, no Node, no dev deps, no .env

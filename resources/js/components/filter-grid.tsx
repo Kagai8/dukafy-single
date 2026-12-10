@@ -13,7 +13,6 @@ interface FilterGridProps {
     lookups: {
         brands: any[];
         categories: any[];
-        branches: any[];
         suppliers: any[];
         products: any[];
         [key: string]: any[];
@@ -78,7 +77,7 @@ export const FilterGrid: React.FC<FilterGridProps> = ({
     };
 
     const handleReset = () => {
-        router.get(route(routeName), { tab: filters.tab, branch_id: 'all' });
+        router.get(route(routeName), { tab: filters.tab });
     };
 
     const handleLocalChange = (field: string, value: string) => {
@@ -99,7 +98,7 @@ export const FilterGrid: React.FC<FilterGridProps> = ({
                         <p className="text-[11px] text-muted-foreground">
                             {activeCount > 0
                                 ? `${activeCount} filter${activeCount === 1 ? '' : 's'} applied`
-                                : 'Narrow the report by branch, period or party'}
+                                : 'Narrow the report by period or party'}
                         </p>
                     </div>
                 </div>
@@ -136,14 +135,6 @@ export const FilterGrid: React.FC<FilterGridProps> = ({
                         {filter.type === 'select' && (
                             <SearchableSelect
                                 options={[
-                                    ...(filter.id === 'branch_id'
-                                        ? [
-                                              {
-                                                  label: 'All branches',
-                                                  value: 'all',
-                                              },
-                                          ]
-                                        : []),
                                     ...(lookups[filter.lookupKey] || []).map(
                                         (option: any) => ({
                                             label:
@@ -156,10 +147,7 @@ export const FilterGrid: React.FC<FilterGridProps> = ({
                                         }),
                                     ),
                                 ]}
-                                value={
-                                    filters[filter.id] ||
-                                    (filter.id === 'branch_id' ? 'all' : '')
-                                }
+                                value={filters[filter.id] || ''}
                                 onChange={(value) =>
                                     applyFilters({ [filter.id]: value })
                                 }

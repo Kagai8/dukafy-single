@@ -8,6 +8,7 @@ use App\Notifications\SystemAlert;
 use App\Support\OfferPricing;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
@@ -237,7 +238,7 @@ class DiscountController extends Controller
         array $productIds,
         ?Carbon $startsAt,
         ?Carbon $endsAt,
-        \Illuminate\Support\Collection $productNames,
+        Collection $productNames,
         ?int $ignoreDiscountId = null
     ): void {
         $query = Discount::query()

@@ -1,7 +1,6 @@
 <x-pdf-layout
     doc-title="Payment Voucher"
     :doc-ref="'PV-' . $payment->id"
-    :branch="$payment->branch"
     footer-note="Thank you for your business!">
     <x-slot:styles>
         .voucher-watermark { position: fixed; top: 30%; left: 30%; font-size: 60px; color: rgba(234, 88, 12, 0.05); transform: rotate(-30deg); font-weight: bold; text-transform: uppercase; }
@@ -27,7 +26,7 @@
     <table class="w-full">
         <tr>
             <td width="70%">
-                <div class="font-bold" style="font-size: 10px; color: #555;">Paid From {{ strtoupper($payment->branch->name ?? 'Head Office') }}</div>
+                <div class="font-bold" style="font-size: 10px; color: #555;">Paid From {{ strtoupper(\App\Models\CompanySetting::active()?->name ?? 'Head Office') }}</div>
                 <div style="font-size: 10px; color: #777;">Date: {{ $payment->payment_date->format('d M Y') }}</div>
             </td>
             <td align="right" valign="top">

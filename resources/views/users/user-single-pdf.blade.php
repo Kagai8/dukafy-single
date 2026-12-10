@@ -36,10 +36,6 @@
             <td>{{ $roleLabel }}</td>
         </tr>
         <tr>
-            <th>Assigned Branch</th>
-            <td>{{ optional($user->branch)->name ?? 'Head Office' }}</td>
-        </tr>
-        <tr>
             <th>Email Verified</th>
             <td>{{ $user->email_verified_at ? $user->email_verified_at->format('d F Y') : 'Not verified' }}</td>
         </tr>

@@ -107,7 +107,7 @@ export function RecordSheet({
                         </div>
                         <Card
                             icon={contextIcon}
-                            label={contextLabel ?? 'Branch'}
+                            label={contextLabel ?? 'Store'}
                             value={contextValue}
                         />
                     </>

@@ -1,7 +1,6 @@
 <x-pdf-layout
     doc-title="Payment Receipt"
     :doc-ref="$payment->transaction_ref"
-    :branch="$payment->branch"
     footer-note="Thank you for your business!">
     <x-slot:styles>
         .paid-stamp { color: #15803d; font-weight: bold; margin-top: 5px; }
@@ -19,7 +18,7 @@
         <table class="w-full">
             <tr>
                 <td width="70%">
-                    <div class="font-bold" style="font-size: 10px; color: #555;">Received By {{ strtoupper($payment->branch->name ?? 'Head Office') }}</div>
+                    <div class="font-bold" style="font-size: 10px; color: #555;">Received By {{ strtoupper(\App\Models\CompanySetting::active()?->name ?? 'Head Office') }}</div>
                     <div style="font-size: 10px; color: #777;">Date: {{ $payment->payment_date->format('d M Y, h:i A') }}</div>
                 </td>
                 <td align="right">

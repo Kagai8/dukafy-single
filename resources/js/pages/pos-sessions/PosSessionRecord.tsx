@@ -5,7 +5,6 @@ import { CalendarClock, CalendarDays, UserRound } from 'lucide-react';
 export interface PosSessionRecordData {
     id: number;
     user_name: string;
-    branch_name: string;
     start_time: string;
     end_time: string;
     opening_cash: number;
@@ -38,8 +37,6 @@ export function PosSessionRecord({
             partyLabel="Cashier"
             partyName={session.user_name}
             partyIcon={UserRound}
-            contextLabel="Branch"
-            contextValue={session.branch_name}
             meta={[
                 {
                     icon: CalendarDays,

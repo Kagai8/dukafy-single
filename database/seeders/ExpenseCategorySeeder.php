@@ -9,7 +9,7 @@ use Illuminate\Support\Str;
 class ExpenseCategorySeeder extends Seeder
 {
     /**
-     * Everyday operating expense heads. Branches can add their own; these are
+     * Everyday operating expense heads. The business can add its own; these are
      * only the starting set so the register is useful on day one.
      */
     public const CATEGORIES = [

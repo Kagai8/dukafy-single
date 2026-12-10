@@ -2,8 +2,8 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\BranchDrawerSetting;
-use App\Models\BranchPaymentSetting;
+use App\Models\DrawerSetting;
+use App\Models\PaymentSetting;
 use App\Support\DrawerTicket;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -24,8 +24,7 @@ class EcrTerminalController extends Controller
             'amount' => ['required', 'numeric', 'min:0.01', 'max:10000000'],
         ]);
 
-        $setting = BranchPaymentSetting::query()
-            ->where('branch_id', $user->branch_id)
+        $setting = PaymentSetting::query()
             ->where('method', 'card')
             ->first();
 
@@ -36,7 +35,7 @@ class EcrTerminalController extends Controller
         if (! $setting->is_active) {
             return response()->json([
                 'enabled' => false,
-                'error' => 'Card payments are switched off at this branch.',
+                'error' => 'Card payments are switched off.',
             ]);
         }
 
@@ -51,17 +50,15 @@ class EcrTerminalController extends Controller
 
         $reference = 'ECR-'.strtoupper(Str::random(10));
 
-        // The bridge secret lives with the branch drawer settings; the same
-        // local agent serves the drawer and the card terminal.
-        $bridge = BranchDrawerSetting::query()->firstOrCreate([
-            'branch_id' => $user->branch_id,
-        ]);
+        // The bridge secret lives with the drawer settings; the same local
+        // agent serves the drawer and the card terminal.
+        $bridge = DrawerSetting::query()->firstOrCreate([]);
 
         return response()->json([
             'enabled' => true,
             'ticket' => DrawerTicket::issueEcr(
                 $bridge->secret,
-                (int) $user->branch_id,
+                0,
                 (int) $user->id,
                 (int) round(((float) $data['amount']) * 100),
                 $reference,

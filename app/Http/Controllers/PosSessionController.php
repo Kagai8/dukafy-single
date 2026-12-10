@@ -8,6 +8,9 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
+use Maatwebsite\Excel\Concerns\FromCollection;
+use Maatwebsite\Excel\Concerns\ShouldAutoSize;
+use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Facades\Excel;
 
 class PosSessionController extends Controller
@@ -19,15 +22,14 @@ class PosSessionController extends Controller
         $dateFrom = $request->input('dateFrom');
         $dateTo = $request->input('dateTo');
 
-        $query = PosSession::with(['user', 'branch']);
+        $query = PosSession::with(['user']);
 
         // 🟢 SEARCH LOGIC
         if ($search) {
             $query->where(function ($q) use ($search) {
                 $q->whereRaw('CAST(pos_sessions.id AS TEXT) ILIKE ?', ["%{$search}%"])
                     ->orWhere('status', 'ilike', "%{$search}%")
-                    ->orWhereHas('user', fn ($sq) => $sq->where('name', 'ilike', "%{$search}%"))
-                    ->orWhereHas('branch', fn ($sq) => $sq->where('name', 'ilike', "%{$search}%"));
+                    ->orWhereHas('user', fn ($sq) => $sq->where('name', 'ilike', "%{$search}%"));
             });
         }
 
@@ -58,7 +60,6 @@ class PosSessionController extends Controller
             return [
                 'id' => $session->id,
                 'user_name' => $session->user->name ?? 'Unknown',
-                'branch_name' => $session->branch->name ?? 'N/A',
                 'start_time' => $session->start_time->format('Y-m-d H:i'),
                 'end_time' => $session->end_time ? $session->end_time->format('Y-m-d H:i') : 'Active',
                 'opening_cash' => (float) $session->opening_cash,
@@ -98,7 +99,7 @@ class PosSessionController extends Controller
 
     public function exportPdf(PosSession $posSession)
     {
-        $posSession->load(['user', 'branch', 'sales.payments']);
+        $posSession->load(['user', 'sales.payments']);
         $company = CompanySetting::first();
 
         // Calculate Breakdown for PDF
@@ -128,7 +129,7 @@ class PosSessionController extends Controller
 
     public function exportExcel(PosSession $posSession)
     {
-        return Excel::download(new class($posSession) implements \Maatwebsite\Excel\Concerns\FromCollection, \Maatwebsite\Excel\Concerns\ShouldAutoSize, \Maatwebsite\Excel\Concerns\WithHeadings
+        return Excel::download(new class($posSession) implements FromCollection, ShouldAutoSize, WithHeadings
         {
             protected $s;
 
@@ -142,7 +143,6 @@ class PosSessionController extends Controller
                 return collect([[
                     $this->s->id,
                     $this->s->user->name,
-                    $this->s->branch->name,
                     $this->s->start_time->format('Y-m-d H:i'),
                     $this->s->end_time ? $this->s->end_time->format('Y-m-d H:i') : 'Active',
                     $this->s->opening_cash,
@@ -154,7 +154,7 @@ class PosSessionController extends Controller
 
             public function headings(): array
             {
-                return ['ID', 'Cashier', 'Branch', 'Start', 'End', 'Opening', 'Closing', 'Difference', 'Status'];
+                return ['ID', 'Cashier', 'Start', 'End', 'Opening', 'Closing', 'Difference', 'Status'];
             }
         }, "Session_{$posSession->id}.xlsx");
     }
@@ -167,7 +167,7 @@ class PosSessionController extends Controller
         }
 
         $sessions = PosSession::whereIn('id', $idArray)
-            ->with(['user', 'branch'])
+            ->with(['user'])
             ->latest('start_time')
             ->get();
 
@@ -186,11 +186,11 @@ class PosSessionController extends Controller
         }
 
         $sessions = PosSession::whereIn('id', $idArray)
-            ->with(['user', 'branch'])
+            ->with(['user'])
             ->latest('start_time')
             ->get();
 
-        return Excel::download(new class($sessions) implements \Maatwebsite\Excel\Concerns\FromCollection, \Maatwebsite\Excel\Concerns\ShouldAutoSize, \Maatwebsite\Excel\Concerns\WithHeadings
+        return Excel::download(new class($sessions) implements FromCollection, ShouldAutoSize, WithHeadings
         {
             protected $sessions;
 
@@ -204,7 +204,6 @@ class PosSessionController extends Controller
                 return $this->sessions->map(fn ($s) => [
                     $s->id,
                     $s->user->name ?? 'Unknown',
-                    $s->branch->name ?? 'N/A',
                     $s->start_time->format('Y-m-d H:i'),
                     $s->end_time ? $s->end_time->format('Y-m-d H:i') : 'Active',
                     $s->opening_cash,
@@ -216,7 +215,7 @@ class PosSessionController extends Controller
 
             public function headings(): array
             {
-                return ['ID', 'Cashier', 'Branch', 'Opened At', 'Closed At', 'Opening Float', 'Closing Count', 'Difference', 'Status'];
+                return ['ID', 'Cashier', 'Opened At', 'Closed At', 'Opening Float', 'Closing Count', 'Difference', 'Status'];
             }
         }, 'Sessions_Register.xlsx');
     }

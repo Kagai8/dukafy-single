@@ -2,14 +2,13 @@
     $data = $data ?? collect();
     $stats = $stats ?? [];
     $filters = $filters ?? [];
-    $branch = $branch ?? null;
     $periodStart = ! empty($filters['start_date']) ? $filters['start_date'] : 'All time';
     $periodEnd = ! empty($filters['end_date']) ? $filters['end_date'] : 'Present';
     $netImpact = (float) ($stats['net_value_impact'] ?? 0);
     $itemsAffected = (float) ($stats['items_affected'] ?? 0);
 @endphp
 
-<x-pdf-layout doc-title="Adjustment Report" :doc-ref="'ADJ-' . now()->timestamp" :branch="$branch" :show-meta="true" :compact="false">
+<x-pdf-layout doc-title="Adjustment Report" :doc-ref="'ADJ-' . now()->timestamp" :show-meta="true" :compact="false">
     <x-slot:styles>
         .stats-table { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
         .stat-card { border: 1px solid #e2e8f0; padding: 8px 10px; background-color: #ecfdf5; }
@@ -25,8 +24,8 @@
             <td>Inventory Adjustment Audit</td>
             <th style="width: 18%;">Period</th>
             <td>{{ $periodStart }} to {{ $periodEnd }}</td>
-            <th style="width: 18%;">Branch</th>
-            <td>{{ $branch->name ?? 'All Branches' }}</td>
+            <th style="width: 18%;">Store</th>
+            <td>{{ \App\Models\CompanySetting::active()?->name ?? 'Store' }}</td>
         </tr>
     </table>
 
@@ -59,7 +58,6 @@
                 <tr>
                     <th>Date</th>
                     <th>Product</th>
-                    <th>Branch</th>
                     <th>Reason</th>
                     <th class="text-right">Before</th>
                     <th class="text-right">Adj Qty</th>
@@ -76,7 +74,6 @@
                     <tr>
                         <td>{{ optional($row->created_at)->format('d/m/y H:i') ?? '—' }}</td>
                         <td class="font-bold">{{ $row->product_name ?? '—' }}</td>
-                        <td>{{ $row->branch_name ?? '—' }}</td>
                         <td>{{ $row->reason_name ?? '—' }}</td>
                         <td class="text-right">{{ number_format((float) ($row->old_stock ?? 0)) }}</td>
                         <td class="text-right font-bold">{{ $adjustedQty > 0 ? '+' : '' }}{{ number_format($adjustedQty, 2) }}</td>

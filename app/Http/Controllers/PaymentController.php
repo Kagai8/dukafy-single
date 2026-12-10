@@ -11,6 +11,9 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
+use Maatwebsite\Excel\Concerns\FromCollection;
+use Maatwebsite\Excel\Concerns\ShouldAutoSize;
+use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Facades\Excel;
 
 class PaymentController extends Controller
@@ -22,10 +25,9 @@ class PaymentController extends Controller
         $dateFrom = $request->input('dateFrom');
         $dateTo = $request->input('dateTo');
 
-        // Eager Load Polymorphic Relation + Branch + User
+        // Eager Load Polymorphic Relation + User
         $query = Payment::with([
             'payable',
-            'branch:id,name',
             'user:id,name',
         ]);
 
@@ -36,7 +38,6 @@ class PaymentController extends Controller
                     ->orWhere('method', 'ilike', "%{$search}%")
                     ->orWhere('payment_group_id', 'ilike', "%{$search}%")
                   // Search Relations
-                    ->orWhereHas('branch', fn ($sq) => $sq->where('name', 'ilike', "%{$search}%"))
                     ->orWhereHas('user', fn ($sq) => $sq->where('name', 'ilike', "%{$search}%"))
                   // Polymorphic Search (Customer via Payable)
                     ->orWhereHasMorph('payable', [Invoice::class, PosSale::class], function ($q) use ($search) {
@@ -127,7 +128,6 @@ class PaymentController extends Controller
                 'method' => ucfirst($payment->method),
                 'status' => $payment->status,
                 'customer_name' => $customerName,
-                'branch_name' => $payment->branch->name ?? 'N/A',
                 'user_name' => $payment->user->name ?? 'System',
                 'payable_type_label' => $payableLabel,
             ];
@@ -163,7 +163,7 @@ class PaymentController extends Controller
 
     public function exportPdf(Payment $payment)
     {
-        $payment->load(['payable.customer', 'branch', 'user']);
+        $payment->load(['payable.customer', 'user']);
         $pdf = Pdf::loadView('payments.single-pdf', compact('payment'))->setPaper('a5', 'landscape');
 
         return $pdf->stream("Receipt_{$payment->transaction_ref}.pdf");
@@ -171,7 +171,7 @@ class PaymentController extends Controller
 
     public function exportExcel(Payment $payment)
     {
-        return Excel::download(new class($payment) implements \Maatwebsite\Excel\Concerns\FromCollection, \Maatwebsite\Excel\Concerns\ShouldAutoSize, \Maatwebsite\Excel\Concerns\WithHeadings
+        return Excel::download(new class($payment) implements FromCollection, ShouldAutoSize, WithHeadings
         {
             protected $p;
 
@@ -187,7 +187,6 @@ class PaymentController extends Controller
                 return collect([[
                     $this->p->transaction_ref,
                     $this->p->payment_date->format('Y-m-d'),
-                    $this->p->branch->name ?? 'N/A',
                     $customer,
                     ucfirst($this->p->method),
                     $this->p->amount,
@@ -196,7 +195,7 @@ class PaymentController extends Controller
 
             public function headings(): array
             {
-                return ['Ref', 'Date', 'Branch', 'Customer', 'Method', 'Amount'];
+                return ['Ref', 'Date', 'Customer', 'Method', 'Amount'];
             }
         }, "Payment_{$payment->id}.xlsx");
     }
@@ -209,7 +208,7 @@ class PaymentController extends Controller
         }
 
         $payments = Payment::whereIn('id', $idArray)
-            ->with(['payable.customer', 'branch', 'user'])
+            ->with(['payable.customer', 'user'])
             ->latest()
             ->get();
 
@@ -226,11 +225,11 @@ class PaymentController extends Controller
         }
 
         $payments = Payment::whereIn('id', $idArray)
-            ->with(['payable.customer', 'branch', 'user'])
+            ->with(['payable.customer', 'user'])
             ->latest()
             ->get();
 
-        return Excel::download(new class($payments) implements \Maatwebsite\Excel\Concerns\FromCollection, \Maatwebsite\Excel\Concerns\ShouldAutoSize, \Maatwebsite\Excel\Concerns\WithHeadings
+        return Excel::download(new class($payments) implements FromCollection, ShouldAutoSize, WithHeadings
         {
             protected $payments;
 
@@ -244,7 +243,6 @@ class PaymentController extends Controller
                 return $this->payments->map(fn ($p) => [
                     $p->payment_date ? $p->payment_date->format('Y-m-d') : '-',
                     $p->transaction_ref,
-                    $p->branch->name ?? 'N/A',
                     $p->payable->customer->name ?? 'Walk-in',
                     ucfirst($p->method),
                     $p->amount,
@@ -254,7 +252,7 @@ class PaymentController extends Controller
 
             public function headings(): array
             {
-                return ['Date', 'Ref', 'Branch', 'Customer', 'Method', 'Amount', 'Received By'];
+                return ['Date', 'Ref', 'Customer', 'Method', 'Amount', 'Received By'];
             }
         }, 'Payments_Register.xlsx');
     }

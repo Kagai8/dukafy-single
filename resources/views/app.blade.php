@@ -37,7 +37,7 @@
         <link rel="icon" href="/favicon.png" sizes="512x512" type="image/png">
         <link rel="apple-touch-icon" href="/apple-touch-icon.png">
         <link rel="manifest" href="/manifest.webmanifest">
-        <meta name="description" content="Inventory, sales and money across every branch — in one place.">
+        <meta name="description" content="Inventory, sales and money — in one place.">
         <meta name="application-name" content="Duka-Fy">
         <meta name="theme-color" content="#047857" media="(prefers-color-scheme: light)">
         <meta name="theme-color" content="#0b1411" media="(prefers-color-scheme: dark)">

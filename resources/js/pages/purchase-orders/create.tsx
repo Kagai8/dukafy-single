@@ -35,12 +35,6 @@ interface SupplierLookup {
     address: string | null;
 }
 
-interface BranchLookup {
-    id: number;
-    name: string;
-    type: string;
-}
-
 interface ProductLookup {
     id: number;
     name: string;
@@ -51,11 +45,9 @@ interface ProductLookup {
 interface Props {
     lookupData: {
         suppliers: SupplierLookup[];
-        branches: BranchLookup[];
         products: ProductLookup[];
     };
     defaults: {
-        branch_id: number | null;
         order_date: string;
     };
 }
@@ -86,18 +78,16 @@ const formatMoney = (value: number) =>
     })}`;
 
 export default function Create({ lookupData, defaults }: Props) {
-    const { suppliers, branches, products } = lookupData;
+    const { suppliers, products } = lookupData;
 
     const form = useForm<{
         supplier_id: string | number;
-        branch_id: string | number;
         order_date: string;
         expected_delivery_date: string;
         notes: string;
         items: BuilderLine[];
     }>({
         supplier_id: '',
-        branch_id: defaults.branch_id ?? '',
         order_date: defaults.order_date,
         expected_delivery_date: '',
         notes: '',
@@ -109,10 +99,6 @@ export default function Create({ lookupData, defaults }: Props) {
     const supplierOptions = useMemo(
         () => suppliers.map((s) => ({ label: s.name, value: s.id })),
         [suppliers],
-    );
-    const branchOptions = useMemo(
-        () => branches.map((s) => ({ label: s.name, value: s.id })),
-        [branches],
     );
     const productOptions = useMemo(
         () =>
@@ -186,10 +172,6 @@ export default function Create({ lookupData, defaults }: Props) {
             toast.error('Choose a supplier for this order.');
             return;
         }
-        if (!form.data.branch_id) {
-            toast.error('Choose the branch that will receive the stock.');
-            return;
-        }
         if (form.data.items.length === 0) {
             toast.error('Add at least one line item.');
             return;
@@ -213,10 +195,6 @@ export default function Create({ lookupData, defaults }: Props) {
         {
             label: 'Supplier selected',
             done: Boolean(form.data.supplier_id),
-        },
-        {
-            label: 'Destination branch selected',
-            done: Boolean(form.data.branch_id),
         },
         {
             label: 'At least one complete line item',
@@ -372,33 +350,7 @@ export default function Create({ lookupData, defaults }: Props) {
                                 </div>
                             </div>
 
-                            <div className="mt-4 grid gap-4 sm:grid-cols-3">
-                                <div className="sm:col-span-1">
-                                    <label className={labelClass}>
-                                        Destination branch
-                                    </label>
-                                    <div className="mt-2">
-                                        <SearchableSelect
-                                            options={branchOptions}
-                                            value={form.data.branch_id}
-                                            onChange={(value) =>
-                                                form.setData('branch_id', value)
-                                            }
-                                            placeholder="Choose a branch"
-                                            className="h-11 justify-between rounded-lg border-border bg-card text-[13px] font-normal shadow-none"
-                                        />
-                                    </div>
-                                    {attempted && !form.data.branch_id && (
-                                        <p className="mt-1.5 text-[11.5px] text-destructive">
-                                            Choose the receiving branch.
-                                        </p>
-                                    )}
-                                    {form.errors.branch_id && (
-                                        <p className="mt-1.5 text-[11.5px] text-destructive">
-                                            {form.errors.branch_id}
-                                        </p>
-                                    )}
-                                </div>
+                            <div className="mt-4 grid gap-4 sm:grid-cols-2">
                                 <div>
                                     <label className={labelClass}>
                                         Order date

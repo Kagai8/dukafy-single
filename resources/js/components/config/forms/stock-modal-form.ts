@@ -13,14 +13,6 @@ const fields: FieldProps[] = [
         type: 'hidden',
     },
     {
-        id: 'stock-branch',
-        key: 'stock-branch',
-        name: 'branch_name',
-        label: 'Branch',
-        type: 'text',
-        viewOnly: true,
-    },
-    {
         id: 'stock-current',
         key: 'stock-current',
         name: 'current_stock',
@@ -98,7 +90,7 @@ const buttons: ButtonProps[] = [
 export const StockModalFormConfig = {
     title: 'Update reorder policy',
     description:
-        'Set the level that triggers a reorder alert and the quantity to bring in. Changes apply to this product at this branch only.',
+        'Set the level that triggers a reorder alert and the quantity to bring in. Changes apply to this product across the store.',
     entityLabel: 'Stock line',
     fields,
     buttons,

@@ -5,7 +5,6 @@ import { Link } from '@inertiajs/react';
 import {
     AlertTriangle,
     ArrowDownToLine,
-    ArrowLeftRight,
     ArrowUpRight,
     CalendarClock,
     ClipboardCheck,
@@ -25,8 +24,6 @@ import { route } from 'ziggy-js';
 export interface OverviewStats {
     due: number;
     overdue: number;
-    dispatch: number;
-    dispatch_overdue: number;
     stock_value: number;
     stock_lines: number;
     spend_30d: number;
@@ -34,7 +31,7 @@ export interface OverviewStats {
 }
 
 export interface OverviewAttentionItem {
-    type: 'delivery' | 'dispatch' | 'unplaced';
+    type: 'delivery' | 'unplaced';
     title: string;
     subtitle: string;
     date: string | null;
@@ -100,7 +97,6 @@ export interface OverviewData {
 }
 
 interface OverviewTabProps {
-    branchName: string;
     features: string[];
     stats: OverviewStats;
     attention: OverviewAttentionItem[];
@@ -407,7 +403,7 @@ function AttentionCard({
 
             {items.length === 0 ? (
                 <p className="rounded-lg border border-dashed border-border px-3 py-8 text-center text-[12px] text-muted-foreground">
-                    Nothing overdue — inbound and dispatch are on schedule.
+                    Nothing overdue — inbound is on schedule.
                 </p>
             ) : (
                 <ul className="divide-y divide-border">
@@ -415,9 +411,7 @@ function AttentionCard({
                         const openable =
                             item.type === 'delivery'
                                 ? can.viewPurchaseOrders
-                                : item.type === 'dispatch'
-                                  ? can.viewTransfers
-                                  : true;
+                                : true;
 
                         return (
                             <li
@@ -672,7 +666,7 @@ function RecentCard({ recent }: { recent: OverviewActivity[] }) {
     );
 }
 
-function BranchCard({
+function StoreCard({
     features,
     canPrintLabels,
     onOpenLabels,
@@ -684,10 +678,10 @@ function BranchCard({
     return (
         <section className="flex flex-col card-surface p-4">
             <h2 className="text-[13px] font-semibold text-foreground">
-                This branch
+                This store
             </h2>
             <p className="mt-0.5 text-[10.5px] text-muted-foreground">
-                Workflows switched on for this branch.
+                Workflows switched on for this store.
             </p>
 
             <div className="mt-3 flex flex-wrap gap-1.5">
@@ -724,7 +718,6 @@ function BranchCard({
 }
 
 export function OverviewTab({
-    branchName,
     features,
     stats,
     attention,
@@ -764,14 +757,6 @@ export function OverviewTab({
         onClick: () => go({ tab: 'inbound', sub: 'po' }),
     });
 
-    shortcuts.push({
-        key: 'dispatch',
-        icon: ArrowLeftRight,
-        label: 'Dispatch transfer',
-        hint: 'Move stock to a branch',
-        onClick: () => go({ tab: 'dispatch' }),
-    });
-
     if (advanced) {
         shortcuts.push(
             {
@@ -809,7 +794,7 @@ export function OverviewTab({
         });
     }
 
-    const overdue = stats.overdue + stats.dispatch_overdue;
+    const overdue = stats.overdue;
 
     return (
         <div className="space-y-4">
@@ -837,27 +822,12 @@ export function OverviewTab({
                     tone={stats.overdue > 0 ? 'warning' : 'primary'}
                 />
                 <OverviewStat
-                    label="Dispatch queue"
-                    value={stats.dispatch}
-                    hint={
-                        stats.dispatch_overdue > 0 ? (
-                            <span className="font-medium text-destructive">
-                                {stats.dispatch_overdue} late
-                            </span>
-                        ) : (
-                            'Nothing late'
-                        )
-                    }
-                    icon={ArrowLeftRight}
-                    tone={stats.dispatch_overdue > 0 ? 'danger' : 'neutral'}
-                />
-                <OverviewStat
                     label="Needs attention"
                     value={attention.length}
                     hint={
                         overdue > 0
-                            ? `${overdue} across inbound & dispatch`
-                            : 'Orders & transfers'
+                            ? `${overdue} across inbound`
+                            : 'Orders & putaway'
                     }
                     icon={AlertTriangle}
                     tone={attention.length > 0 ? 'warning' : 'neutral'}
@@ -883,7 +853,7 @@ export function OverviewTab({
                 <section className="card-surface p-4">
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                         <h2 className="text-[13px] font-semibold text-foreground">
-                            Inbound vs dispatch — last 14 days
+                            Inbound vs outbound — last 14 days
                         </h2>
                         <div className="flex items-center gap-3 text-[10px] text-muted-foreground">
                             <span className="flex items-center gap-1.5">
@@ -892,7 +862,7 @@ export function OverviewTab({
                             </span>
                             <span className="flex items-center gap-1.5">
                                 <span className="h-2 w-2 rounded-full bg-muted-foreground/30" />
-                                Dispatch
+                                Outbound
                             </span>
                         </div>
                     </div>
@@ -974,7 +944,7 @@ export function OverviewTab({
                 {hasToday ? (
                     <RecentCard recent={overview.recent} />
                 ) : (
-                    <BranchCard
+                    <StoreCard
                         features={features}
                         canPrintLabels={canPrintLabels}
                         onOpenLabels={onOpenLabels}
@@ -983,7 +953,7 @@ export function OverviewTab({
             </div>
 
             <p className="px-1 text-[10.5px] text-muted-foreground">
-                Signed in at {branchName} · figures follow the stock ledger and
+                Signed in to this store · figures follow the stock ledger and
                 delivery records as they are written.
             </p>
         </div>

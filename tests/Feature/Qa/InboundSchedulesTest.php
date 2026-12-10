@@ -2,7 +2,6 @@
 
 namespace Tests\Feature\Qa;
 
-use App\Models\Branch;
 use App\Models\PurchaseOrder;
 use App\Models\PurchaseOrderItem;
 use App\Models\Supplier;
@@ -19,22 +18,11 @@ use Spatie\Permission\Models\Permission;
  */
 class InboundSchedulesTest extends QaTestCase
 {
-    protected function pack(Branch $branch, string $pack = 'standard'): Branch
-    {
-        $branch->update([
-            'warehouse_pack' => $pack,
-            'warehouse_features' => Branch::warehousePackFeatures($pack),
-        ]);
-
-        return $branch->fresh();
-    }
-
     protected function inboundPo(int $qty = 10, float $cost = 60, ?Supplier $supplier = null): PurchaseOrder
     {
         $this->actingAs($this->admin)
             ->post(route('purchase-orders.store'), [
                 'supplier_id' => ($supplier ?? $this->supplier)->id,
-                'branch_id' => $this->warehouse->id,
                 'order_date' => now()->toDateString(),
                 'expected_delivery_date' => now()->toDateString(),
                 'from_inbound' => true,
@@ -42,7 +30,7 @@ class InboundSchedulesTest extends QaTestCase
                     ['product_id' => $this->productA->id, 'quantity' => $qty, 'cost' => $cost],
                 ],
             ])
-            ->assertRedirect('/warehousing?tab=inbound&branch='.$this->warehouse->id);
+            ->assertRedirect('/warehousing?tab=inbound');
 
         return PurchaseOrder::withoutGlobalScopes()->latest('id')->firstOrFail();
     }
@@ -64,7 +52,6 @@ class InboundSchedulesTest extends QaTestCase
     {
         $this->actingAs($this->admin)
             ->post(route('supplier-delivery-schedules.store'), array_merge([
-                'branch_id' => $this->warehouse->id,
                 'supplier_id' => $this->supplier->id,
                 'cadence_type' => SupplierDeliverySchedule::CADENCE_INTERVAL,
                 'interval_days' => 7,
@@ -85,7 +72,6 @@ class InboundSchedulesTest extends QaTestCase
             'name' => 'QA Inbound Clerk',
             'email' => 'qa.inbound.'.uniqid().'@example.test',
             'password' => Hash::make('password'),
-            'branch_id' => $this->warehouse->id,
         ]);
 
         foreach ($permissions as $permission) {
@@ -98,8 +84,6 @@ class InboundSchedulesTest extends QaTestCase
 
     public function test_inbound_creates_a_purchase_order_awaiting_supplier_confirmation(): void
     {
-        $this->pack($this->warehouse);
-
         $po = $this->inboundPo(12);
 
         $this->assertSame('draft', $po->status);
@@ -110,7 +94,7 @@ class InboundSchedulesTest extends QaTestCase
 
         // The register keeps unconfirmed orders visible with the confirm action.
         $this->actingAs($this->admin)
-            ->get('/warehousing?tab=inbound&branch='.$this->warehouse->id)
+            ->get('/warehousing?tab=inbound')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('warehousing/index')
@@ -123,7 +107,6 @@ class InboundSchedulesTest extends QaTestCase
 
     public function test_confirming_a_draft_enables_receiving(): void
     {
-        $this->pack($this->warehouse, 'standard');
         $po = $this->inboundPo(6);
 
         $this->actingAs($this->admin)
@@ -151,8 +134,6 @@ class InboundSchedulesTest extends QaTestCase
 
     public function test_registry_retains_received_and_cancelled_orders(): void
     {
-        $this->pack($this->warehouse, 'standard');
-
         $received = $this->inboundPo(2);
         $this->confirmPo($received);
         $this->actingAs($this->admin)
@@ -165,7 +146,7 @@ class InboundSchedulesTest extends QaTestCase
             ->assertRedirect();
 
         $this->actingAs($this->admin)
-            ->get('/warehousing?tab=inbound&branch='.$this->warehouse->id)
+            ->get('/warehousing?tab=inbound')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->has('inbound.data', 2)
@@ -174,7 +155,7 @@ class InboundSchedulesTest extends QaTestCase
             );
 
         $this->actingAs($this->admin)
-            ->get('/warehousing?tab=inbound&branch='.$this->warehouse->id.'&status=received')
+            ->get('/warehousing?tab=inbound&status=received')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->has('inbound.data', 1)
@@ -184,8 +165,6 @@ class InboundSchedulesTest extends QaTestCase
 
     public function test_order_numbers_skip_soft_deleted_orders(): void
     {
-        $this->pack($this->warehouse);
-
         $first = $this->inboundPo(3);
         $year = date('Y');
         $this->assertSame("PO-{$year}-00001", $first->po_number);
@@ -197,7 +176,7 @@ class InboundSchedulesTest extends QaTestCase
         $this->assertSame("PO-{$year}-00002", $second->po_number);
 
         $this->actingAs($this->admin)
-            ->get('/warehousing?tab=inbound&branch='.$this->warehouse->id)
+            ->get('/warehousing?tab=inbound')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('inbound.data.0.number', $second->po_number)
@@ -206,7 +185,6 @@ class InboundSchedulesTest extends QaTestCase
 
     public function test_inbound_rejects_a_schedule_from_another_supplier(): void
     {
-        $this->pack($this->warehouse);
         $schedule = $this->schedule();
 
         $other = Supplier::create([
@@ -218,7 +196,6 @@ class InboundSchedulesTest extends QaTestCase
         $this->actingAs($this->admin)
             ->post(route('purchase-orders.store'), [
                 'supplier_id' => $other->id,
-                'branch_id' => $this->warehouse->id,
                 'supplier_delivery_schedule_id' => $schedule->id,
                 'order_date' => now()->toDateString(),
                 'mark_ordered' => true,
@@ -232,7 +209,6 @@ class InboundSchedulesTest extends QaTestCase
 
     public function test_schedule_generates_one_order_per_cycle_and_advances_after_receipt(): void
     {
-        $this->pack($this->warehouse);
         $schedule = $this->schedule();
 
         $this->assertSame('Every 7 days', $schedule->cadenceLabel());
@@ -271,7 +247,6 @@ class InboundSchedulesTest extends QaTestCase
 
     public function test_schedule_skip_moves_past_today_and_delete_removes_it(): void
     {
-        $this->pack($this->warehouse);
         $schedule = $this->schedule([
             'next_expected_date' => now()->subDays(3)->toDateString(),
         ]);
@@ -289,31 +264,8 @@ class InboundSchedulesTest extends QaTestCase
         $this->assertDatabaseMissing('supplier_delivery_schedules', ['id' => $schedule->id]);
     }
 
-    public function test_standard_receipt_requires_all_outstanding_units_accounted_for(): void
+    public function test_receipt_records_damage_and_shortage_as_structured_data(): void
     {
-        $this->pack($this->warehouse, 'standard');
-        $po = $this->inboundPo(10);
-        $this->confirmPo($po);
-        $line = $this->line($po);
-
-        $this->actingAs($this->admin)
-            ->post(route('purchase-orders.receive', $po), [
-                'items' => [[
-                    'id' => $line->id,
-                    'good' => 6,
-                    'damaged' => 1,
-                    'missing' => 2,
-                ]],
-            ])
-            ->assertSessionHasErrors('items');
-
-        $this->assertSame('ordered', $po->fresh()->status);
-        $this->assertSame(100, $this->qty($this->productA, $this->warehouse));
-    }
-
-    public function test_standard_receipt_records_damage_and_shortage_as_structured_data(): void
-    {
-        $this->pack($this->warehouse, 'standard');
         $po = $this->inboundPo(10);
         $this->confirmPo($po);
         $line = $this->line($po);
@@ -330,9 +282,9 @@ class InboundSchedulesTest extends QaTestCase
             ])
             ->assertRedirect();
 
-        $this->assertSame('received', $po->fresh()->status);
+        $this->assertSame('partial', $po->fresh()->status);
         $this->assertSame(7, (int) $this->line($po)->quantity_received);
-        $this->assertSame(106, $this->qty($this->productA, $this->warehouse));
+        $this->assertSame(106, $this->qty($this->productA));
         $this->assertDatabaseHas('purchase_order_receipt_items', [
             'purchase_order_item_id' => $line->id,
             'quantity_good' => 6,
@@ -346,9 +298,8 @@ class InboundSchedulesTest extends QaTestCase
         $this->assertSame('Two cartons short, one crushed.', $receipt->notes);
     }
 
-    public function test_advanced_receipt_stays_partial_then_closes_short(): void
+    public function test_partial_receipt_stays_partial_then_closes_short(): void
     {
-        $this->pack($this->warehouse, 'advanced');
         $po = $this->inboundPo(10);
         $this->confirmPo($po);
         $line = $this->line($po);
@@ -366,10 +317,10 @@ class InboundSchedulesTest extends QaTestCase
 
         $po->refresh();
         $this->assertSame('partial', $po->status);
-        $this->assertSame(104, $this->qty($this->productA, $this->warehouse));
+        $this->assertSame(104, $this->qty($this->productA));
 
         $this->actingAs($this->admin)
-            ->get('/warehousing?tab=inbound&branch='.$this->warehouse->id)
+            ->get('/warehousing?tab=inbound')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('inbound.data.0.units_outstanding', 5)
@@ -386,31 +337,17 @@ class InboundSchedulesTest extends QaTestCase
             'purchase_order_item_id' => $line->id,
             'quantity_missing' => 5,
         ]);
-        $this->assertSame(104, $this->qty($this->productA, $this->warehouse));
-    }
-
-    public function test_standard_pack_cannot_close_short(): void
-    {
-        $this->pack($this->warehouse, 'standard');
-        $po = $this->inboundPo(4);
-        $this->confirmPo($po);
-
-        $this->actingAs($this->admin)
-            ->post(route('purchase-orders.close-short', $po))
-            ->assertSessionHas('flash.error');
-
-        $this->assertSame('ordered', $po->fresh()->status);
+        $this->assertSame(104, $this->qty($this->productA));
     }
 
     public function test_clerk_without_purchase_order_access_sees_the_list_and_can_still_receive(): void
     {
-        $this->pack($this->warehouse, 'standard');
         $po = $this->inboundPo(5);
         $this->confirmPo($po);
         $clerk = $this->boardUser(['access-warehousing']);
 
         $this->actingAs($clerk)
-            ->get('/warehousing?tab=inbound&branch='.$this->warehouse->id)
+            ->get('/warehousing?tab=inbound')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('inboundOperator.can.receive', false)
@@ -432,7 +369,7 @@ class InboundSchedulesTest extends QaTestCase
         $clerk->givePermissionTo('receive-purchase-order');
 
         $this->actingAs($clerk->fresh())
-            ->get('/warehousing?tab=inbound&branch='.$this->warehouse->id)
+            ->get('/warehousing?tab=inbound')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('inboundOperator.can.receive', true)
@@ -445,12 +382,11 @@ class InboundSchedulesTest extends QaTestCase
             ->assertRedirect();
 
         $this->assertSame('received', $po->fresh()->status);
-        $this->assertSame(105, $this->qty($this->productA, $this->warehouse));
+        $this->assertSame(105, $this->qty($this->productA));
     }
 
     public function test_schedule_endpoints_are_gated_by_permission(): void
     {
-        $this->pack($this->warehouse);
         $schedule = $this->schedule();
         $clerk = $this->boardUser(['access-warehousing']);
 

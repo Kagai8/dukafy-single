@@ -7,7 +7,7 @@ use Illuminate\Support\Str;
 /**
  * Short-lived HMAC ticket the till hands to the local bridge. The bridge runs
  * beside the browser, so it cannot share the Laravel session; the signed
- * payload proves the app issued the open for this branch and sale.
+ * payload proves the app issued the open for this sale.
  *
  * Format: v1.<base64url payload>.<base64url HMAC-SHA256>
  */
@@ -19,7 +19,7 @@ final class DrawerTicket
 
     public static function issue(
         string $secret,
-        int $branchId,
+        int $storeId,
         int $userId,
         ?int $saleId = null,
         ?string $receiptNumber = null,
@@ -30,7 +30,7 @@ final class DrawerTicket
     ): string {
         $payload = self::encode(json_encode([
             'v' => 1,
-            'bid' => $branchId,
+            'bid' => $storeId,
             'uid' => $userId,
             'sid' => $saleId,
             'rcp' => $receiptNumber,
@@ -52,7 +52,7 @@ final class DrawerTicket
      */
     public static function issueEcr(
         string $secret,
-        int $branchId,
+        int $storeId,
         int $userId,
         int $amountCents,
         string $reference,
@@ -63,7 +63,7 @@ final class DrawerTicket
         $payload = self::encode(json_encode([
             'v' => 1,
             'typ' => 'ecr',
-            'bid' => $branchId,
+            'bid' => $storeId,
             'uid' => $userId,
             'amt' => $amountCents,
             'cur' => 'KES',
@@ -82,7 +82,7 @@ final class DrawerTicket
     /**
      * @return array<string, mixed>
      */
-    public static function verify(string $secret, string $ticket, ?int $branchId = null, ?int $now = null): array
+    public static function verify(string $secret, string $ticket, ?int $storeId = null, ?int $now = null): array
     {
         $parts = explode('.', $ticket);
 
@@ -106,8 +106,8 @@ final class DrawerTicket
             throw new \RuntimeException('Ticket has expired.');
         }
 
-        if ($branchId !== null && (int) ($claims['bid'] ?? 0) !== $branchId) {
-            throw new \RuntimeException('Ticket belongs to another branch.');
+        if ($storeId !== null && (int) ($claims['bid'] ?? 0) !== $storeId) {
+            throw new \RuntimeException('Ticket belongs to another store.');
         }
 
         return $claims;

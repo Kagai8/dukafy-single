@@ -55,9 +55,9 @@ interface InvoiceItemEditorProps {
     // 🟢 UPDATED: onUpdate now accepts items AND grandTotal
     onUpdate: (items: any[], grandTotal: number) => void;
     products: ProductLookup[];
-    currentBranchId: number | string | null; // To check stock
     mode: 'create' | 'view' | 'edit';
-    productStocks: Record<string, Record<string, number>>; // { productId: { branchId: qty } }
+    // Store-wide stock per product, or a per-location map of it.
+    productStocks: Record<string, number | Record<string, number>>;
     tax?: TaxSettings;
     taxClasses?: TaxClassOption[];
 }
@@ -69,7 +69,6 @@ export const InvoiceItemEditor: React.FC<InvoiceItemEditorProps> = ({
     data: initialData,
     onUpdate,
     products,
-    currentBranchId,
     mode,
     productStocks,
     tax = FALLBACK_TAX_SETTINGS,
@@ -189,10 +188,13 @@ export const InvoiceItemEditor: React.FC<InvoiceItemEditorProps> = ({
 
     // 3. Helper: Get Stock
     const getStock = (productId: string) => {
-        if (!productId || !currentBranchId) return 0;
-        const prodStocks = productStocks[productId];
-        if (!prodStocks) return 0;
-        return prodStocks[String(currentBranchId)] || 0;
+        if (!productId) return 0;
+        const entry = productStocks[productId];
+        if (typeof entry === 'number') return entry;
+        if (entry && typeof entry === 'object') {
+            return Object.values(entry)[0] ?? 0;
+        }
+        return 0;
     };
 
     // 4. Handlers

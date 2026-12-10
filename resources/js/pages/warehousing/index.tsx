@@ -29,15 +29,6 @@ import {
     type CountSummary,
 } from '@/components/warehouse/counts-tab';
 import {
-    DispatchTab,
-    type DispatchCounts,
-    type DispatchHistoryCounts,
-    type DispatchHistoryStats,
-    type DispatchOperator,
-    type DispatchRow,
-    type DispatchStats,
-} from '@/components/warehouse/dispatch-tab';
-import {
     DocksTab,
     type DockAttachOptions,
     type DockBookingRow,
@@ -59,9 +50,6 @@ import {
     type InboundOperator,
     type InboundPoStats,
     type InboundRow,
-    type InboundTransferCounts,
-    type InboundTransferRow,
-    type InboundTransferStats,
     type ScheduleRow,
 } from '@/components/warehouse/inbound-tab';
 import {
@@ -96,8 +84,6 @@ import { type BreadcrumbItem } from '@/types';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     ArrowDownToLine,
-    ArrowLeftRight,
-    CalendarClock,
     ClipboardCheck,
     History,
     LayoutGrid,
@@ -119,13 +105,6 @@ const breadcrumbs: BreadcrumbItem[] = [
     { title: 'Warehousing', href: '/warehousing' },
 ];
 
-interface BranchOption {
-    id: number;
-    name: string;
-    code: string | null;
-    pack_label: string;
-}
-
 interface TabOption {
     id: string;
     label: string;
@@ -136,8 +115,6 @@ interface TabOption {
 interface Stats {
     due: number;
     overdue: number;
-    dispatch: number;
-    dispatch_overdue: number;
     stock_value: number;
     stock_lines: number;
     spend_30d: number;
@@ -145,7 +122,7 @@ interface Stats {
 }
 
 interface AttentionItem {
-    type: 'delivery' | 'dispatch' | 'unplaced';
+    type: 'delivery' | 'unplaced';
     title: string;
     subtitle: string;
     date: string | null;
@@ -169,9 +146,7 @@ interface AgingRow {
 }
 
 interface PutawayPrompt {
-    branch_id: number;
-    branch_name: string;
-    source_type?: 'purchase_order' | 'stock_transfer' | null;
+    source_type?: 'purchase_order' | null;
     source_id?: number | null;
     items: { product_id: number; name: string; quantity: number }[];
     bins: { id: number; path: string; free: number | null }[];
@@ -185,29 +160,19 @@ interface BucketSummary {
 }
 
 interface IndexProps {
-    branches: BranchOption[];
-    selectedBranch: BranchOption & { features: string[] };
     tabs: TabOption[];
     tab: string;
     stats: Stats;
     attention: AttentionItem[];
     overview: OverviewData | null;
     inbound: Paginated<InboundRow> | null;
-    transfers: Paginated<InboundTransferRow> | null;
     logEvents: Paginated<InboundLogRow> | null;
     inboundLogCounts: InboundLogCounts | null;
-    inboundCounts: InboundCounts | InboundTransferCounts | null;
-    inboundStats: InboundPoStats | InboundTransferStats | null;
+    inboundCounts: InboundCounts | null;
+    inboundStats: InboundPoStats | null;
     schedules: ScheduleRow[] | null;
     inboundOperator: InboundOperator | null;
-    dispatch: Paginated<DispatchRow> | null;
     supplierReturns: SupplierReturnsPageProps | null;
-    dispatchCounts: DispatchCounts | null;
-    dispatchStats: DispatchStats | null;
-    dispatchHistory: Paginated<DispatchRow> | null;
-    dispatchHistoryCounts: DispatchHistoryCounts | null;
-    dispatchHistoryStats: DispatchHistoryStats | null;
-    operator: DispatchOperator | null;
     stocks: Paginated<StockRow> | null;
     stockSummary: StockSummary | null;
     stockHistory: Paginated<StockMovementRow> | null;
@@ -243,7 +208,6 @@ interface IndexProps {
     };
     printPurchaseOrder: number | null;
     filters: {
-        branch: number;
         tab: string;
         sub: string | null;
         status: string | null;
@@ -256,7 +220,6 @@ interface IndexProps {
 const tabIcons: Record<string, typeof Truck> = {
     overview: LayoutGrid,
     inbound: ArrowDownToLine,
-    dispatch: ArrowLeftRight,
     returns: RotateCcw,
     docks: Truck,
     tasks: ListChecks,
@@ -269,20 +232,18 @@ const tabIcons: Record<string, typeof Truck> = {
 
 const tabDescriptions: Record<string, string> = {
     overview:
-        'A live read on stock flow, inbound and dispatch — plus the shortcuts to act on what needs attention.',
+        'A live read on stock flow and inbound — plus the shortcuts to act on what needs attention.',
     inbound:
-        'Everything coming into this branch — recurring supplier schedules, the purchase orders waiting on them, and a receiving flow that records damaged and missing units.',
-    dispatch:
-        'Loads leaving this branch — a live dispatch centre for work still to go out, and a history of every finished load.',
+        'Everything coming into the store — recurring supplier schedules, the purchase orders waiting on them, and a receiving flow that records damaged and missing units.',
     returns:
-        'Goods going back out to suppliers — what left this branch, why, and the credit still owed on each return until the supplier settles it.',
-    stock: 'What this branch holds right now — on hand, how much sits in bins, and what is still unassigned.',
-    counts: 'Cycle counts by bin, zone or the whole branch — print a blind sheet, then record and post what was physically found.',
+        'Goods going back out to suppliers — what left the store, why, and the credit still owed on each return until the supplier settles it.',
+    stock: 'What the store holds right now — on hand, how much sits in bins, and what is still unassigned.',
+    counts: 'Cycle counts by bin, zone or the whole store — print a blind sheet, then record and post what was physically found.',
     docks: 'Loading bays and their day — reserve a dock for an arriving delivery or a leaving load, then check the vehicle in and close the visit.',
-    tasks: "Who was asked to do what — your queue, the branch's live tasks, and the closed list. Completing a task acknowledges the work; the putaway, count or load it points at still runs its own flow.",
+    tasks: "Who was asked to do what — your queue, the store's live tasks, and the closed list. Completing a task acknowledges the work; the putaway, count or load it points at still runs its own flow.",
     history:
-        'Every movement this branch’s stock ledger has recorded, newest first — filter by movement type or product.',
-    aging: 'Stock on hand bucketed by how long each line has sat since stock last came in — a sale or transfer out no longer resets the clock.',
+        'Every movement the store’s stock ledger has recorded, newest first — filter by movement type or product.',
+    aging: 'Stock on hand bucketed by how long each line has sat since stock last came in — a sale no longer resets the clock.',
     locations:
         'The physical storage map — zones, racks and bins with capacity, plus putaway and release for unassigned stock.',
 };
@@ -295,29 +256,19 @@ const bucketTone: Record<string, string> = {
 };
 
 export default function WarehousingIndex({
-    branches,
-    selectedBranch,
     tabs,
     tab,
     stats,
     attention,
     overview,
     inbound,
-    transfers,
     logEvents,
     inboundLogCounts,
     inboundCounts,
     inboundStats,
     schedules,
     inboundOperator,
-    dispatch,
     supplierReturns,
-    dispatchCounts,
-    dispatchStats,
-    dispatchHistory,
-    dispatchHistoryCounts,
-    dispatchHistoryStats,
-    operator,
     stocks,
     stockSummary,
     stockHistory,
@@ -353,7 +304,7 @@ export default function WarehousingIndex({
     const go = (query: Record<string, string | number>) =>
         router.get(
             '/warehousing',
-            { branch: filters.branch, tab: filters.tab, ...query },
+            { tab: filters.tab, ...query },
             { preserveState: true, preserveScroll: true },
         );
 
@@ -367,7 +318,6 @@ export default function WarehousingIndex({
     const openLabelSheet = (type: LabelType, size: LabelSize) =>
         window.open(
             route('warehousing.labels', {
-                branch: filters.branch,
                 type,
                 size,
             }),
@@ -451,7 +401,6 @@ export default function WarehousingIndex({
             router.post(
                 route('warehousing.tasks.from-putaway'),
                 {
-                    branch_id: prompt.branch_id,
                     source_type: prompt.source_type,
                     source_id: prompt.source_id,
                     items: prompt.items,
@@ -514,7 +463,7 @@ export default function WarehousingIndex({
         setPutawaySaving(true);
         router.post(
             route('warehousing.putaway.batch'),
-            { branch_id: putaway.branch_id, items: lines },
+            { items: lines },
             {
                 preserveScroll: true,
                 onSuccess: () => {
@@ -538,33 +487,9 @@ export default function WarehousingIndex({
             <div className="flex h-full min-w-0 flex-1 flex-col gap-5 p-4 lg:p-6">
                 <PageHeader
                     title="Warehousing"
-                    eyebrow={selectedBranch.pack_label}
-                    description={`${selectedBranch.name} — inbound, dispatch, live stock and its ledger in one board.`}
+                    description="Inbound, live stock, docks, counts and the ledger in one board."
                     actions={
                         <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
-                            {branches.length > 1 && (
-                                <Select
-                                    value={String(filters.branch)}
-                                    onValueChange={(value) =>
-                                        go({ branch: value, page: 1 })
-                                    }
-                                >
-                                    <SelectTrigger className="h-9 w-full sm:w-[230px]">
-                                        <SelectValue placeholder="Branch" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {branches.map((branch) => (
-                                            <SelectItem
-                                                key={branch.id}
-                                                value={String(branch.id)}
-                                            >
-                                                {branch.name} ·{' '}
-                                                {branch.pack_label}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            )}
                             {(labelTypes.products ||
                                 labelTypes.locations ||
                                 labelTypes.docks) && (
@@ -595,7 +520,7 @@ export default function WarehousingIndex({
                                 title={
                                     item.enabled
                                         ? undefined
-                                        : `${item.label} is not part of this branch machinery pack`
+                                        : `${item.label} is not available`
                                 }
                                 onClick={() =>
                                     item.enabled &&
@@ -631,7 +556,7 @@ export default function WarehousingIndex({
                     tab !== 'counts' &&
                     tab !== 'docks' &&
                     tab !== 'returns' && (
-                        <StatStrip columns={5}>
+                        <StatStrip columns={4}>
                             <StatCard
                                 label="Inbound due"
                                 value={stats.due}
@@ -642,21 +567,6 @@ export default function WarehousingIndex({
                                 }
                                 icon={Truck}
                                 tone={stats.overdue > 0 ? 'danger' : 'primary'}
-                            />
-                            <StatCard
-                                label="Dispatch queue"
-                                value={stats.dispatch}
-                                hint={
-                                    stats.dispatch_overdue > 0
-                                        ? `${stats.dispatch_overdue} overdue`
-                                        : 'Nothing late'
-                                }
-                                icon={CalendarClock}
-                                tone={
-                                    stats.dispatch_overdue > 0
-                                        ? 'warning'
-                                        : 'info'
-                                }
                             />
                             <StatCard
                                 label="Stock lines"
@@ -692,14 +602,15 @@ export default function WarehousingIndex({
 
                 {tab === 'overview' && overview && (
                     <OverviewTab
-                        branchName={selectedBranch.name}
-                        features={selectedBranch.features}
+                        features={tabs
+                            .filter((item) => item.enabled)
+                            .map((item) => item.label)}
                         stats={stats}
                         attention={attention}
                         overview={overview}
                         can={{
                             viewPurchaseOrders: can.viewPurchaseOrders,
-                            viewTransfers: can.viewTransfers,
+                            viewTransfers: false,
                         }}
                         canPrintLabels={
                             labelTypes.products ||
@@ -718,18 +629,9 @@ export default function WarehousingIndex({
                     inboundCounts &&
                     inboundStats && (
                         <InboundTab
-                            branchId={filters.branch}
-                            branchName={selectedBranch.name}
-                            sub={
-                                (filters.sub as
-                                    | 'po'
-                                    | 'transfers'
-                                    | 'log'
-                                    | null) ?? 'po'
-                            }
+                            sub={(filters.sub as 'po' | 'log' | null) ?? 'po'}
                             status={filters.status}
                             inbound={inbound}
-                            transfers={transfers}
                             logEvents={logEvents}
                             logCounts={inboundLogCounts}
                             counts={inboundCounts}
@@ -742,53 +644,19 @@ export default function WarehousingIndex({
                         />
                     )}
 
-                {tab === 'dispatch' && (
-                    <DispatchTab
-                        sub={
-                            (filters.sub as 'center' | 'history' | null) ??
-                            'center'
-                        }
-                        branchId={filters.branch}
-                        branchName={selectedBranch.name}
-                        dispatch={dispatch}
-                        counts={dispatchCounts}
-                        stats={dispatchStats}
-                        history={dispatchHistory}
-                        historyCounts={dispatchHistoryCounts}
-                        historyStats={dispatchHistoryStats}
-                        status={filters.status}
-                        operator={operator}
-                        can={{
-                            sendTransfers: can.sendTransfers,
-                            updateDispatchCost: can.updateDispatchCost,
-                            printTransfers: can.printTransfers,
-                            pickPack: can.pickPack,
-                        }}
-                        dateFrom={filters.date_from}
-                        dateTo={filters.date_to}
-                    />
-                )}
-
                 {tab === 'returns' && supplierReturns && (
                     <SupplierReturnsRegister
                         {...supplierReturns}
-                        board={{ branch: filters.branch }}
+                        board={{ tab: 'returns' }}
                     />
                 )}
 
                 {tab === 'stock' && stocks && stockSummary && (
-                    <StockTab
-                        branchId={filters.branch}
-                        branchName={selectedBranch.name}
-                        stocks={stocks}
-                        summary={stockSummary}
-                    />
+                    <StockTab stocks={stocks} summary={stockSummary} />
                 )}
 
                 {tab === 'counts' && counts && countScopes && countSummary && (
                     <CountsTab
-                        branchId={filters.branch}
-                        branchName={selectedBranch.name}
                         sub={countSub}
                         counts={counts}
                         scopes={countScopes}
@@ -807,8 +675,6 @@ export default function WarehousingIndex({
                     (dockSub === 'history' ||
                         (docks && dockBookings && dockSummary)) && (
                         <DocksTab
-                            branchId={filters.branch}
-                            branchName={selectedBranch.name}
                             sub={dockSub}
                             date={dockDate}
                             docks={docks ?? []}
@@ -836,8 +702,6 @@ export default function WarehousingIndex({
                     taskAssignees &&
                     (taskSub === 'done' || tasks) && (
                         <TasksTab
-                            branchId={filters.branch}
-                            branchName={selectedBranch.name}
                             sub={taskSub}
                             currentUserId={auth.user.id}
                             tasks={tasks ?? []}
@@ -856,8 +720,6 @@ export default function WarehousingIndex({
 
                 {tab === 'history' && stockHistory && (
                     <HistoryTab
-                        branchId={filters.branch}
-                        branchName={selectedBranch.name}
                         stockHistory={stockHistory}
                         stockMovements={stockMovements}
                     />
@@ -893,7 +755,7 @@ export default function WarehousingIndex({
                         <section className="overflow-hidden card-surface">
                             <TableShell
                                 title="Stock ageing"
-                                subtitle="Age is counted from the original receipt of each lot. Sales and transfers consume the oldest lots first, so a product can appear in more than one bucket."
+                                subtitle="Age is counted from the original receipt of each lot. Sales consume the oldest lots first, so a product can appear in more than one bucket."
                                 paginated={aging}
                             >
                                 <table className="hidden w-full text-[12.5px] md:table">
@@ -1037,11 +899,7 @@ export default function WarehousingIndex({
                 )}
 
                 {tab === 'locations' && locations && (
-                    <LocationsTab
-                        branchId={filters.branch}
-                        locations={locations}
-                        can={can}
-                    />
+                    <LocationsTab locations={locations} can={can} />
                 )}
             </div>
 
@@ -1054,10 +912,10 @@ export default function WarehousingIndex({
                 <DialogContent className="gap-0 p-0 sm:max-w-[560px]">
                     <DialogHeader className="border-b border-border px-5 py-4">
                         <DialogTitle className="text-[15px]">
-                            Put the goods away · {putaway?.branch_name}
+                            Put the goods away
                         </DialogTitle>
                         <DialogDescription className="text-[12px]">
-                            Stock has landed in the branch. Pick a bin for each
+                            Stock has landed in the store. Pick a bin for each
                             item now, or leave the placement as a task for the
                             warehouse team.
                         </DialogDescription>
@@ -1151,7 +1009,7 @@ export default function WarehousingIndex({
                         </Button>
                         {putaway?.source_type &&
                             putaway.source_id &&
-                            selectedBranch.features.includes('Team tasks') && (
+                            can.manageTasks && (
                                 <Button
                                     type="button"
                                     variant="outline"
@@ -1178,8 +1036,7 @@ export default function WarehousingIndex({
                         <DialogTitle>Print labels</DialogTitle>
                         <DialogDescription className="text-[12px]">
                             A4 sheets with cut guides — product shelf labels,
-                            location strips and dock signage for{' '}
-                            {selectedBranch.name}.
+                            location strips and dock signage.
                         </DialogDescription>
                     </DialogHeader>
 
@@ -1207,7 +1064,7 @@ export default function WarehousingIndex({
                                             <p className="text-[11px] leading-snug text-muted-foreground">
                                                 {available
                                                     ? row.hint
-                                                    : `Not on this branch — enable ${row.needs} to print.`}
+                                                    : `Not available — enable ${row.needs} to print.`}
                                             </p>
                                         </div>
                                     </div>

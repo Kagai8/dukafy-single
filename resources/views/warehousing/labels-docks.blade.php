@@ -13,7 +13,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Dock signage — {{ $branch->name }}</title>
+    <title>Dock signage — {{ \App\Models\CompanySetting::active()?->name ?? 'Store' }}</title>
     <style>
         * { box-sizing: border-box; }
         body {
@@ -122,19 +122,19 @@
 <body>
     <div class="toolbar">
         <div>
-            <h1>Dock signage — {{ $branch->name }}</h1>
+            <h1>Dock signage — {{ \App\Models\CompanySetting::active()?->name ?? 'Store' }}</h1>
             <p>{{ $docks->count() }} dock{{ $docks->count() === 1 ? '' : 's' }} · {{ ucfirst($size) }} sign</p>
         </div>
         <div class="spacer"></div>
-        <a href="?branch={{ $branch->id }}&type=docks&size=small" class="{{ $size === 'small' ? 'active' : '' }}">Small</a>
-        <a href="?branch={{ $branch->id }}&type=docks&size=medium" class="{{ $size === 'medium' ? 'active' : '' }}">Medium</a>
-        <a href="?branch={{ $branch->id }}&type=docks&size=large" class="{{ $size === 'large' ? 'active' : '' }}">Large</a>
+        <a href="?type=docks&size=small" class="{{ $size === 'small' ? 'active' : '' }}">Small</a>
+        <a href="?type=docks&size=medium" class="{{ $size === 'medium' ? 'active' : '' }}">Medium</a>
+        <a href="?type=docks&size=large" class="{{ $size === 'large' ? 'active' : '' }}">Large</a>
         <button type="button" class="primary" onclick="window.print()">Print</button>
     </div>
 
     <div class="sheet">
         @if ($docks->isEmpty())
-            <div class="empty">No active docks to sign for {{ $branch->name }}.</div>
+            <div class="empty">No active docks to sign for {{ \App\Models\CompanySetting::active()?->name ?? 'Store' }}.</div>
         @else
             <div class="grid">
                 @foreach ($docks as $dock)
@@ -147,7 +147,7 @@
                             <div class="sub">Receiving &amp; dispatch</div>
                         </div>
                         <div class="meta">
-                            {{ $branch->name }}
+                            {{ \App\Models\CompanySetting::active()?->name ?? 'Store' }}
                             @if ($dock->capacity && $dock->capacity > 1)
                                 &nbsp;·&nbsp; {{ $dock->capacity }} vehicles
                             @endif

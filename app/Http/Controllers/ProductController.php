@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Branch;
 use App\Models\Brand;
 use App\Models\Category;
 use App\Models\CompanySetting;
@@ -24,7 +23,6 @@ use Carbon\Carbon;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -434,13 +432,6 @@ class ProductController extends Controller
         $brands = Brand::all(['id', 'name']);
         $units = Unit::all(['id', 'name', 'code', 'sold_by']);
         $suppliers = Supplier::all(['id', 'name']);
-        $branches = Branch::query()->holdsStock()->orderBy('name')->get(['id', 'name']);
-
-        $user = $request->user();
-        $branchLocked = $user !== null && ! $user->isGlobal();
-        $defaultBranchId = $branchLocked
-            ? $user->branch_id
-            : $branches->first()?->id;
 
         // counts for UI
         $totalCount = $kindOnly(Product::query())->count();
@@ -703,13 +694,11 @@ class ProductController extends Controller
             'totalCount' => $totalCount,
             'filteredCount' => $filteredCount,
             'stats' => $stats,
-            'lookupData' => compact('categories', 'brands', 'units', 'suppliers', 'branches'),
+            'lookupData' => compact('categories', 'brands', 'units', 'suppliers'),
             'recipeOptions' => $recipeOptions,
             'addonOptions' => $addonOptions,
             'tax' => CompanySetting::taxSettings(),
             'taxClasses' => Tax::options(),
-            'defaultBranchId' => $defaultBranchId,
-            'branchLocked' => $branchLocked,
             'discounts' => $discountPayload,
             'discountStats' => $discountStats,
             'discountProducts' => $showDiscounts
@@ -758,8 +747,6 @@ class ProductController extends Controller
     {
         $from = Carbon::parse($request->input('from', now()->startOfMonth()->toDateString()))->startOfDay();
         $to = Carbon::parse($request->input('to', now()->toDateString()))->endOfDay();
-        $user = $request->user();
-        $branchId = (int) ($request->input('branch_id') ?? ($user && ! $user->isGlobal() ? $user->branch_id : 0));
 
         $dishes = Product::query()
             ->where('item_type', Product::TYPE_RECIPE)
@@ -771,7 +758,6 @@ class ProductController extends Controller
             ->whereIn('pos_sale_items.product_id', $dishes->pluck('id'))
             ->where('pos_sales.status', 'completed')
             ->whereNull('pos_sales.deleted_at')
-            ->when($branchId > 0, fn ($q) => $q->where('pos_sales.branch_id', $branchId))
             ->whereBetween('pos_sales.created_at', [$from, $to])
             ->groupBy('pos_sale_items.product_id')
             ->selectRaw('pos_sale_items.product_id, SUM(pos_sale_items.quantity) as qty')
@@ -802,7 +788,6 @@ class ProductController extends Controller
             ->join('stock_count_sessions', 'stock_count_sessions.id', '=', 'stock_count_lines.stock_count_session_id')
             ->where('stock_count_sessions.status', 'posted')
             ->whereNotNull('stock_count_lines.counted_qty')
-            ->when($branchId > 0, fn ($q) => $q->where('stock_count_sessions.branch_id', $branchId))
             ->whereBetween('stock_count_sessions.posted_at', [$from, $to])
             ->groupBy('stock_count_lines.product_id')
             ->selectRaw('stock_count_lines.product_id, SUM(stock_count_lines.counted_qty - stock_count_lines.system_qty) as diff')
@@ -846,7 +831,6 @@ class ProductController extends Controller
         return response()->json([
             'from' => $from->toDateString(),
             'to' => $to->toDateString(),
-            'branch_id' => $branchId ?: null,
             'summary' => [
                 'theoretical_usage' => round($rows->sum('theoretical_usage'), 3),
                 'count_shortage' => round($rows->sum('count_shortage'), 3),
@@ -860,14 +844,13 @@ class ProductController extends Controller
 
     /**
      * Scale a dish's bill of materials by expected portions and compare the
-     * ingredient need with what the branch actually has on hand.
+     * ingredient need with what the store actually has on hand.
      */
     public function prepPlanner(Request $request)
     {
         $validated = $request->validate([
             'product_id' => 'required|integer|exists:products,id',
             'portions' => 'nullable|numeric|min:0.001|max:100000',
-            'branch_id' => 'nullable|integer|exists:branches,id',
         ]);
 
         $dish = Product::with('components.component')->findOrFail($validated['product_id']);
@@ -875,19 +858,12 @@ class ProductController extends Controller
         abort_unless($dish->has_bom || $dish->isRecipe(), 422, 'Only dishes with a bill of materials can be planned.');
 
         $portions = (float) ($validated['portions'] ?? 1);
-        $user = $request->user();
-        $branchId = (int) ($validated['branch_id'] ?? ($user && ! $user->isGlobal() ? $user->branch_id : 0));
-
-        if (! $branchId) {
-            $branchId = (int) (Branch::query()->holdsStock()->orderBy('name')->value('id') ?? 0);
-        }
 
         $usage = ProductCosting::explode($dish);
         $ids = array_keys($usage);
 
         $onHand = DB::table('stocks')
             ->whereIn('product_id', $ids)
-            ->when($branchId > 0, fn ($q) => $q->where('branch_id', $branchId))
             ->groupBy('product_id')
             ->selectRaw('product_id, SUM(current_stock) as qty')
             ->pluck('qty', 'product_id');
@@ -922,8 +898,6 @@ class ProductController extends Controller
         return response()->json([
             'dish' => ['id' => $dish->id, 'name' => $dish->name],
             'portions' => $portions,
-            'branch_id' => $branchId ?: null,
-            'branch_name' => $branchId ? Branch::find($branchId)?->name : null,
             'food_cost_per_portion' => ProductCosting::unitCost($dish),
             'lines' => $lines,
             'totals' => [
@@ -941,11 +915,7 @@ class ProductController extends Controller
      */
     public function ingredientStock(Request $request)
     {
-        $user = $request->user();
-        $branchId = (int) ($request->input('branch_id') ?? ($user && ! $user->isGlobal() ? $user->branch_id : 0));
         $search = trim((string) $request->input('search'));
-
-        $stockScope = fn ($query) => $branchId > 0 ? $query->where('branch_id', $branchId) : $query;
 
         $rows = Product::query()
             ->where('is_ingredient', true)
@@ -958,8 +928,8 @@ class ProductController extends Controller
                         ->orWhere('sku', 'ilike', "%{$search}%");
                 });
             })
-            ->withSum(['stocks as stock_on_hand' => $stockScope], 'current_stock')
-            ->withSum(['stocks as reorder_level_sum' => $stockScope], 'reorder_level')
+            ->withSum('stocks as stock_on_hand', 'current_stock')
+            ->withSum('stocks as reorder_level_sum', 'reorder_level')
             ->orderBy('name')
             ->get()
             ->map(function (Product $product) {
@@ -983,8 +953,6 @@ class ProductController extends Controller
             ->values();
 
         return response()->json([
-            'branch_id' => $branchId ?: null,
-            'branches' => Branch::query()->holdsStock()->orderBy('name')->get(['id', 'name']),
             'summary' => [
                 'items' => $rows->count(),
                 'value' => round($rows->sum('value'), 2),
@@ -1003,7 +971,6 @@ class ProductController extends Controller
             'unit_id' => ['required', 'exists:units,id'],
             'buying_price' => ['required', 'numeric', 'min:0'],
             'reorder_level' => ['nullable', 'numeric', 'min:0', 'max:1000000'],
-            'opening_branch_id' => ['nullable', 'integer', 'exists:branches,id'],
             'opening_quantity' => ['nullable', 'numeric', 'min:0', 'max:1000000'],
             'opening_ack' => ['nullable', 'boolean'],
         ]);
@@ -1015,21 +982,7 @@ class ProductController extends Controller
         Quantity::guardUnit($unit, $quantity, 'opening_quantity', 'Opening stock');
         Quantity::guardUnit($unit, $reorder, 'reorder_level', 'Low-stock alert');
 
-        $branchId = (int) ($validated['opening_branch_id'] ?? 0);
-        $branch = $branchId ? Branch::find($branchId) : null;
         $errors = [];
-
-        if (($quantity > 0 || $reorder > 0) && ! $branch) {
-            $errors['opening_branch_id'] = 'Choose the branch that carries this ingredient.';
-        }
-
-        if ($branch) {
-            if (! $branch->holds_stock) {
-                $errors['opening_branch_id'] = "{$branch->name} does not hold stock. Choose a stock-holding branch.";
-            } elseif ($request->user() && ! $request->user()->isGlobal() && (int) $request->user()->branch_id !== $branch->id) {
-                $errors['opening_branch_id'] = 'You can only add ingredients to your own branch.';
-            }
-        }
 
         if ($quantity > 0 && ! $request->boolean('opening_ack')) {
             $errors['opening_ack'] = 'Confirm that later corrections go through a stock adjustment request.';
@@ -1047,7 +1000,7 @@ class ProductController extends Controller
             $slug = $base.'-'.$suffix;
         }
 
-        $product = DB::transaction(function () use ($validated, $slug, $quantity, $reorder, $branchId, $request) {
+        $product = DB::transaction(function () use ($validated, $slug, $quantity, $reorder, $request) {
             $product = Product::create([
                 'name' => $validated['name'],
                 'slug' => $slug,
@@ -1069,28 +1022,25 @@ class ProductController extends Controller
 
             $product->update(['sku' => 'P-'.str_pad((string) $product->id, 6, '0', STR_PAD_LEFT)]);
 
-            if ($branchId > 0) {
-                $stock = StockLedger::post(
-                    $product->id,
-                    $branchId,
-                    $quantity,
-                    StockLedger::OPENING_STOCK,
-                    null,
-                    null,
-                    'Opening stock recorded from the cafe ingredient screen.',
-                    $request->user()?->id,
-                );
+            $stock = StockLedger::post(
+                $product->id,
+                $quantity,
+                StockLedger::OPENING_STOCK,
+                null,
+                null,
+                'Opening stock recorded from the cafe ingredient screen.',
+                $request->user()?->id,
+            );
 
-                if ($quantity > 0) {
-                    $stock->opening_stock = $quantity;
-                }
-
-                if ($reorder > 0) {
-                    $stock->reorder_level = $reorder;
-                }
-
-                $stock->save();
+            if ($quantity > 0) {
+                $stock->opening_stock = $quantity;
             }
+
+            if ($reorder > 0) {
+                $stock->reorder_level = $reorder;
+            }
+
+            $stock->save();
 
             return $product;
         });
@@ -1385,8 +1335,7 @@ class ProductController extends Controller
             'components.*.is_addon' => 'boolean',
             'components.*.addon_price' => 'nullable|numeric|min:0',
 
-            // Opening stock: captured once at creation, one branch per product.
-            'opening_branch_id' => 'nullable|integer|exists:branches,id',
+            // Opening stock: captured once at creation for the store.
             'opening_quantity' => 'nullable|numeric|min:0|max:1000000',
             'opening_ack' => 'nullable|boolean',
             'opening_serials' => 'nullable|array|max:5000',
@@ -1414,28 +1363,9 @@ class ProductController extends Controller
             'Opening stock'
         );
         $openingSerials = $this->prepareOpeningSerials($validated, $openingQuantity);
-        $openingBranchId = $validated['opening_branch_id'] ?? null;
-        $openingBranch = null;
 
         if ($openingQuantity > 0) {
             $errors = [];
-
-            if (! $openingBranchId) {
-                $errors['opening_branch_id'] = 'Choose the branch that receives the opening stock.';
-            } else {
-                $openingBranch = Branch::find($openingBranchId);
-
-                if (! $openingBranch) {
-                    $errors['opening_branch_id'] = 'That branch no longer exists. Choose another one.';
-                } elseif (! $openingBranch->holds_stock) {
-                    $errors['opening_branch_id'] = "{$openingBranch->name} does not hold stock. Choose a stock-holding branch.";
-                }
-
-                $user = $request->user();
-                if ($openingBranch && $user && ! $user->isGlobal() && (int) $user->branch_id !== (int) $openingBranch->id) {
-                    $errors['opening_branch_id'] = 'You can only record opening stock for your own branch.';
-                }
-            }
 
             if (! $request->boolean('opening_ack')) {
                 $errors['opening_ack'] = 'Confirm that opening stock corrections must go through a stock adjustment request.';
@@ -1449,7 +1379,6 @@ class ProductController extends Controller
         $validated['supplier_id'] = $supplierIds[0] ?? null;
         unset(
             $validated['supplier_ids'],
-            $validated['opening_branch_id'],
             $validated['opening_quantity'],
             $validated['opening_ack'],
         );
@@ -1485,7 +1414,7 @@ class ProductController extends Controller
         // 4. SKU Generation (Unchanged)
         $validated['sku'] = 'TEMP-'.Str::uuid()->toString();
 
-        $product = DB::transaction(function () use ($validated, $supplierIds, $components, $openingQuantity, $openingSerials, $openingBranchId, $request) {
+        $product = DB::transaction(function () use ($validated, $supplierIds, $components, $openingQuantity, $openingSerials, $request) {
             $product = Product::create($validated);
 
             $finalSku = 'P-'.str_pad((string) $product->id, 6, '0', STR_PAD_LEFT);
@@ -1498,7 +1427,6 @@ class ProductController extends Controller
             if ($openingQuantity > 0) {
                 $stock = StockLedger::post(
                     $product->id,
-                    (int) $openingBranchId,
                     $openingQuantity,
                     StockLedger::OPENING_STOCK,
                     null,
@@ -1514,7 +1442,6 @@ class ProductController extends Controller
             foreach ($openingSerials as $serialNo) {
                 StockSerial::create([
                     'product_id' => $product->id,
-                    'branch_id' => (int) $openingBranchId,
                     'serial_no' => $serialNo,
                     'status' => StockSerial::STATUS_IN_STOCK,
                 ]);
@@ -1524,7 +1451,7 @@ class ProductController extends Controller
         });
 
         $message = $openingQuantity > 0
-            ? "Product created — {$product->name} ({$product->sku}) with ".Quantity::format($openingQuantity)." units opening stock at {$openingBranch->name}."
+            ? "Product created — {$product->name} ({$product->sku}) with ".Quantity::format($openingQuantity).' units opening stock.'
             : "Product created — {$product->name} ({$product->sku}).";
 
         return redirect()
@@ -1533,33 +1460,16 @@ class ProductController extends Controller
     }
 
     /**
-     * Registered units for one product/branch, plus how many on-hand units
-     * still have no serial attached. Intake never changes stock quantity; it
-     * labels units that purchasing or opening stock already delivered.
+     * Registered units for one product, plus how many on-hand units still have
+     * no serial attached. Intake never changes stock quantity; it labels units
+     * that purchasing or opening stock already delivered.
      */
     public function serials(Request $request, Product $product)
     {
         abort_unless($product->tracks_serial, 404);
 
-        $user = $request->user();
-        $branchId = (int) ($request->input('branch_id') ?: $user?->branch_id);
-        $branch = $branchId ? Branch::find($branchId) : null;
-
-        if (! $branch) {
-            $branch = Branch::where('holds_stock', true)->orderBy('id')->first();
-        }
-
-        abort_unless($branch, 422, 'No stock-holding branch exists.');
-
-        $branches = Branch::query()
-            ->where('holds_stock', true)
-            ->when($user && ! $user->isGlobal(), fn ($query) => $query->whereKey($user->branch_id ?? 0))
-            ->orderBy('name')
-            ->get(['id', 'name']);
-
         $units = StockSerial::query()
             ->where('product_id', $product->id)
-            ->where('branch_id', $branch->id)
             ->orderByDesc('id')
             ->limit(500)
             ->get(['id', 'serial_no', 'status', 'sold_at', 'warranty_type', 'warranty_months', 'warranty_expires_at']);
@@ -1567,7 +1477,6 @@ class ProductController extends Controller
         $registeredInStock = $units->where('status', StockSerial::STATUS_IN_STOCK)->count();
         $stockOnHand = (float) (Stock::withoutGlobalScopes()
             ->where('product_id', $product->id)
-            ->where('branch_id', $branch->id)
             ->value('current_stock') ?? 0);
 
         return response()->json([
@@ -1576,8 +1485,6 @@ class ProductController extends Controller
                 'name' => $product->name,
                 'sku' => $product->sku,
             ],
-            'branch_id' => $branch->id,
-            'branches' => $branches,
             'stock_on_hand' => $stockOnHand,
             'registered_in_stock' => $registeredInStock,
             'available_to_register' => max(0, (int) floor($stockOnHand) - $registeredInStock),
@@ -1603,20 +1510,9 @@ class ProductController extends Controller
         abort_unless($product->tracks_serial, 404);
 
         $validated = $request->validate([
-            'branch_id' => ['required', 'integer', 'exists:branches,id'],
             'serials' => ['required', 'array', 'min:1', 'max:5000'],
             'serials.*' => ['required', 'string', 'max:120'],
         ]);
-
-        $branch = Branch::find($validated['branch_id']);
-        abort_unless($branch && $branch->holds_stock, 422, 'Choose a branch that holds stock.');
-
-        $user = $request->user();
-        if ($user && ! $user->isGlobal() && (int) $user->branch_id !== (int) $branch->id) {
-            throw ValidationException::withMessages([
-                'branch_id' => 'You can only register units for your own branch.',
-            ]);
-        }
 
         $serials = array_values(array_filter(
             array_map(fn ($serial) => strtoupper(trim((string) $serial)), $validated['serials']),
@@ -1643,26 +1539,23 @@ class ProductController extends Controller
 
         $stockOnHand = (float) (Stock::withoutGlobalScopes()
             ->where('product_id', $product->id)
-            ->where('branch_id', $branch->id)
             ->value('current_stock') ?? 0);
         $registered = StockSerial::query()
             ->where('product_id', $product->id)
-            ->where('branch_id', $branch->id)
             ->where('status', StockSerial::STATUS_IN_STOCK)
             ->count();
         $available = max(0, (int) floor($stockOnHand) - $registered);
 
         if (count($serials) > $available) {
             throw ValidationException::withMessages([
-                'serials' => "Only {$available} on-hand unit(s) are unregistered at {$branch->name}.",
+                'serials' => "Only {$available} on-hand unit(s) are unregistered.",
             ]);
         }
 
-        DB::transaction(function () use ($product, $branch, $serials) {
+        DB::transaction(function () use ($product, $serials) {
             foreach ($serials as $serialNo) {
                 StockSerial::create([
                     'product_id' => $product->id,
-                    'branch_id' => $branch->id,
                     'serial_no' => $serialNo,
                     'status' => StockSerial::STATUS_IN_STOCK,
                 ]);
@@ -1933,10 +1826,7 @@ class ProductController extends Controller
         // 🟢 2. Fetch Company Context (Dynamic Header/Logo)
         $company = CompanySetting::where('is_default', true)->first();
 
-        // Fallback to Branch context
-        $branch = Auth::user()->branch ?? Branch::first();
-
-        $pdf = Pdf::loadView('products.product-single', compact('product', 'company', 'branch', 'offer'))
+        $pdf = Pdf::loadView('products.product-single', compact('product', 'company', 'offer'))
             ->setPaper('a4', 'portrait');
 
         return $pdf->stream("Product_{$product->sku}.pdf");
@@ -2005,11 +1895,8 @@ class ProductController extends Controller
         // 🟢 2. Fetch Company Settings (Dynamic Header)
         $company = CompanySetting::where('is_default', true)->first();
 
-        // Fallback to Branch context if no company profile
-        $branch = Auth::user()->branch ?? Branch::first();
-
         // 3. Generate PDF
-        $pdf = Pdf::loadView('products.products-bulk-pdf', compact('products', 'company', 'branch', 'offers'))
+        $pdf = Pdf::loadView('products.products-bulk-pdf', compact('products', 'company', 'offers'))
             ->setPaper('a4', 'portrait');
 
         return $pdf->download('products_export.pdf');

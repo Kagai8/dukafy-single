@@ -7,6 +7,9 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
+use Maatwebsite\Excel\Concerns\FromCollection;
+use Maatwebsite\Excel\Concerns\ShouldAutoSize;
+use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Facades\Excel;
 
 class SaleItemController extends Controller
@@ -22,8 +25,8 @@ class SaleItemController extends Controller
         $query = SaleItem::with([
             'product:id,name,sku',
             'sale' => function ($q) {
-                $q->select('id', 'reference_no', 'created_at', 'branch_id', 'customer_id', 'source_type')
-                    ->with(['branch:id,name', 'customer:id,name']);
+                $q->select('id', 'reference_no', 'created_at', 'customer_id', 'source_type')
+                    ->with(['customer:id,name']);
             },
         ]);
 
@@ -34,10 +37,9 @@ class SaleItemController extends Controller
                 $q->whereHas('product', fn ($sq) => $sq->where('name', 'ilike', "%{$search}%")->orWhere('sku', 'ilike', "%{$search}%")->orWhere('barcode', 'ilike', "%{$search}%"))
                   // Price Category
                     ->orWhere('price_category', 'ilike', "%{$search}%")
-                  // Sale Reference, Branch, Customer
+                  // Sale Reference, Customer
                     ->orWhereHas('sale', function ($sq) use ($search) {
                         $sq->where('reference_no', 'ilike', "%{$search}%")
-                            ->orWhereHas('branch', fn ($ssq) => $ssq->where('name', 'ilike', "%{$search}%"))
                             ->orWhereHas('customer', fn ($csq) => $csq->where('name', 'ilike', "%{$search}%"));
                     });
             });
@@ -89,7 +91,6 @@ class SaleItemController extends Controller
                 'price_category' => ucfirst($item->price_category), // Retail, Wholesale...
                 'reference_no' => $item->sale->reference_no ?? '-',
                 'customer_name' => $item->sale->customer->name ?? 'Walk-in',
-                'branch_name' => $item->sale->branch->name ?? 'N/A',
                 'source_type' => $sourceLabel,
             ];
         };
@@ -124,7 +125,7 @@ class SaleItemController extends Controller
 
     public function exportPdf(SaleItem $item)
     {
-        $item->load(['sale.store', 'sale.customer', 'product']);
+        $item->load(['sale.customer', 'product']);
         $pdf = Pdf::loadView('sale-items.single-pdf', compact('item'))->setPaper('a6', 'portrait');
 
         return $pdf->stream("Item_{$item->id}.pdf");
@@ -143,7 +144,7 @@ class SaleItemController extends Controller
         }
 
         $items = SaleItem::whereIn('id', $idArray)
-            ->with(['sale.store', 'sale.customer', 'product'])
+            ->with(['sale.customer', 'product'])
             ->latest()
             ->get();
 
@@ -160,11 +161,11 @@ class SaleItemController extends Controller
         }
 
         $items = SaleItem::whereIn('id', $idArray)
-            ->with(['sale.store', 'sale.customer', 'product'])
+            ->with(['sale.customer', 'product'])
             ->latest()
             ->get();
 
-        return Excel::download(new class($items) implements \Maatwebsite\Excel\Concerns\FromCollection, \Maatwebsite\Excel\Concerns\ShouldAutoSize, \Maatwebsite\Excel\Concerns\WithHeadings
+        return Excel::download(new class($items) implements FromCollection, ShouldAutoSize, WithHeadings
         {
             protected $items;
 
@@ -184,13 +185,12 @@ class SaleItemController extends Controller
                     $i->unit_price,
                     $i->total_price,
                     $i->sale->reference_no ?? '-',
-                    $i->sale->branch->name ?? 'N/A',
                 ]);
             }
 
             public function headings(): array
             {
-                return ['Date', 'Product', 'SKU', 'Qty', 'Price Type', 'Unit Price', 'Total', 'Reference', 'Branch'];
+                return ['Date', 'Product', 'SKU', 'Qty', 'Price Type', 'Unit Price', 'Total', 'Reference'];
             }
         }, 'Sales_Items_Report.xlsx');
     }

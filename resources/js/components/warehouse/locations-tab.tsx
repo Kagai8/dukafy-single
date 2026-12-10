@@ -117,14 +117,9 @@ export interface LocationsPayload {
 
 export interface WarehouseCan {
     viewPurchaseOrders: boolean;
-    viewTransfers: boolean;
     manageLocations: boolean;
     putaway: boolean;
-    updateDispatchCost: boolean;
-    sendTransfers: boolean;
     pickPack: boolean;
-    receiveTransfers: boolean;
-    printTransfers: boolean;
     viewCounts: boolean;
     performCounts: boolean;
     postCounts: boolean;
@@ -167,11 +162,9 @@ const barTone = (percent: number) =>
           : 'bg-primary';
 
 export function LocationsTab({
-    branchId,
     locations,
     can,
 }: {
-    branchId: number;
     locations: LocationsPayload;
     can: WarehouseCan;
 }) {
@@ -376,7 +369,6 @@ export function LocationsTab({
         if (!editor) return;
 
         const payload = {
-            branch_id: branchId,
             kind: editor.kind,
             parent_id: editor.parentId ? Number(editor.parentId) : null,
             code: editor.code.trim(),
@@ -436,7 +428,6 @@ export function LocationsTab({
         router.post(
             '/warehousing/putaway',
             {
-                branch_id: branchId,
                 product_id: Number(putaway.productId),
                 warehouse_location_id: Number(putaway.binId),
                 quantity: Number(putaway.quantity),
@@ -458,7 +449,6 @@ export function LocationsTab({
         router.post(
             '/warehousing/putaway/release',
             {
-                branch_id: branchId,
                 allocation_id: releasing.allocation.id,
                 quantity: Number(releaseQuantity),
             },
@@ -488,7 +478,6 @@ export function LocationsTab({
         router.post(
             '/warehousing/putaway/move',
             {
-                branch_id: branchId,
                 allocation_id: moving.allocation.id,
                 warehouse_location_id: Number(moveTarget),
                 quantity: Number(moveQuantity),
@@ -1806,7 +1795,7 @@ export function LocationsTab({
                                         className="font-mono uppercase"
                                     />
                                     <p className="text-[10.5px] text-muted-foreground">
-                                        Short code, unique in this branch. Used
+                                        Short code, unique in this store. Used
                                         to search locations and printed in
                                         paths.
                                     </p>
@@ -1933,7 +1922,7 @@ export function LocationsTab({
                         </DialogTitle>
                         <DialogDescription className="text-[12px]">
                             Move unassigned stock into a bin. Bin quantities
-                            roll up into the branch stock total.
+                            roll up into the store stock total.
                         </DialogDescription>
                     </DialogHeader>
 
@@ -2138,7 +2127,7 @@ export function LocationsTab({
                         <DialogDescription className="text-[12px]">
                             {moving?.allocation.name} sits in this bin with{' '}
                             {moving?.allocation.quantity} unit(s). Moving keeps
-                            the branch total unchanged — only the bin changes,
+                            the store total unchanged — only the bin changes,
                             and the move is recorded in stock history.
                         </DialogDescription>
                     </DialogHeader>

@@ -2,12 +2,10 @@
 
 namespace Tests\Feature\Qa;
 
-use App\Models\Branch;
 use App\Models\Driver;
 use App\Models\Expense;
 use App\Models\ExpenseCategory;
 use App\Models\PurchaseOrder;
-use App\Models\StockTransfer;
 use App\Models\User;
 use App\Models\Vehicle;
 use App\Models\VehicleAssignment;
@@ -16,16 +14,15 @@ use Illuminate\Support\Facades\Hash;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /**
- * QA: system spend auto-joins the expense register. Fuel entries, purchase-order
- * delivery charges and external stock-transfer carrier costs post linked rows
- * that follow their source and cannot be edited or deleted from the register.
+ * QA: system spend auto-joins the expense register. Fuel entries and
+ * purchase-order delivery charges post linked rows that follow their source
+ * and cannot be edited or deleted from the register.
  */
 class AutoExpenseTest extends QaTestCase
 {
-    protected function vehicle(?Branch $branch = null): Vehicle
+    protected function vehicle(): Vehicle
     {
         return Vehicle::create([
-            'branch_id' => $branch?->id,
             'name' => 'QA Truck',
             'plate_number' => 'KDA '.uniqid(),
             'type' => Vehicle::TYPE_TRUCK,
@@ -62,21 +59,10 @@ class AutoExpenseTest extends QaTestCase
         return VehicleFuelEntry::query()->latest('id')->firstOrFail();
     }
 
-    protected function pack(Branch $branch, string $pack = 'advanced'): Branch
-    {
-        $branch->update([
-            'warehouse_pack' => $pack,
-            'warehouse_features' => Branch::warehousePackFeatures($pack),
-        ]);
-
-        return $branch->fresh();
-    }
-
     protected function orderedPo(int $qty = 10, float $cost = 60): PurchaseOrder
     {
         $this->actingAs($this->admin)->post(route('purchase-orders.store'), [
             'supplier_id' => $this->supplier->id,
-            'branch_id' => $this->warehouse->id,
             'order_date' => now()->toDateString(),
             'items' => [
                 ['product_id' => $this->productA->id, 'quantity' => $qty, 'cost' => $cost],
@@ -90,23 +76,6 @@ class AutoExpenseTest extends QaTestCase
         return $po->fresh();
     }
 
-    protected function acceptedTransfer(int $qty = 5): StockTransfer
-    {
-        $this->actingAs($this->admin)->post(route('stock-transfers.store'), [
-            'source_branch_id' => $this->warehouse->id,
-            'destination_branch_id' => $this->branch->id,
-            'transfer_date' => now()->toDateString(),
-            'items' => [['product_id' => $this->productA->id, 'quantity' => $qty]],
-        ])->assertRedirect();
-
-        $transfer = StockTransfer::withoutGlobalScopes()->latest('id')->firstOrFail();
-
-        $this->actingAs($this->admin)->post(route('stock-transfers.initiate', $transfer))->assertRedirect();
-        $this->actingAs($this->admin)->post(route('stock-transfers.approve', $transfer->fresh()))->assertRedirect();
-
-        return $transfer->fresh();
-    }
-
     protected function linkedExpense(string $type, int $sourceId): ?Expense
     {
         return Expense::withoutGlobalScopes()
@@ -118,7 +87,7 @@ class AutoExpenseTest extends QaTestCase
 
     public function test_a_fuel_top_up_posts_a_linked_expense(): void
     {
-        $vehicle = $this->vehicle($this->branch);
+        $vehicle = $this->vehicle();
         $this->assign($vehicle);
 
         $entry = $this->logFuel($vehicle, VehicleFuelEntry::TYPE_TOP_UP, 1500, [
@@ -130,7 +99,6 @@ class AutoExpenseTest extends QaTestCase
         $expense = $this->linkedExpense('fuel_entry', $entry->id);
 
         $this->assertNotNull($expense, 'Fuel top-ups must land in the expense register.');
-        $this->assertSame($this->branch->id, (int) $expense->branch_id);
         $this->assertEquals(1500, (float) $expense->amount);
         $this->assertSame('mpesa', $expense->payment_method);
         $this->assertSame('MPS-7781', $expense->payment_reference);
@@ -143,7 +111,7 @@ class AutoExpenseTest extends QaTestCase
 
     public function test_change_received_posts_a_negative_expense(): void
     {
-        $vehicle = $this->vehicle($this->branch);
+        $vehicle = $this->vehicle();
         $this->assign($vehicle);
 
         $start = $this->logFuel($vehicle, VehicleFuelEntry::TYPE_START_AMOUNT, 5000, ['paid_via' => 'cash']);
@@ -153,16 +121,15 @@ class AutoExpenseTest extends QaTestCase
         $this->assertEquals(-500, (float) $this->linkedExpense('fuel_entry', $change->id)->amount);
     }
 
-    public function test_a_company_wide_vehicle_files_fuel_under_the_loggers_branch(): void
+    public function test_a_dispatcher_can_log_fuel_for_any_vehicle_in_the_fleet(): void
     {
-        $vehicle = $this->vehicle(null);
+        $vehicle = $this->vehicle();
         $this->assign($vehicle);
 
         $dispatcher = User::create([
             'name' => 'QA Fuel Dispatcher',
             'email' => 'qa.fuel.dispatcher@example.test',
             'password' => Hash::make('password'),
-            'branch_id' => $this->branch->id,
         ]);
         $dispatcher->givePermissionTo(['access-fleet', 'log-fuel']);
 
@@ -180,12 +147,11 @@ class AutoExpenseTest extends QaTestCase
         $expense = $this->linkedExpense('fuel_entry', $entry->id);
 
         $this->assertNotNull($expense);
-        $this->assertSame($this->branch->id, (int) $expense->branch_id);
     }
 
     public function test_deleting_a_fuel_entry_removes_its_expense(): void
     {
-        $vehicle = $this->vehicle($this->branch);
+        $vehicle = $this->vehicle();
         $this->assign($vehicle);
 
         $entry = $this->logFuel($vehicle, VehicleFuelEntry::TYPE_TOP_UP, 900, ['paid_via' => 'cash']);
@@ -214,7 +180,6 @@ class AutoExpenseTest extends QaTestCase
         $expense = $this->linkedExpense('purchase_order', $po->id);
 
         $this->assertNotNull($expense);
-        $this->assertSame($this->warehouse->id, (int) $expense->branch_id);
         $this->assertEquals(750, (float) $expense->amount);
         $this->assertSame($po->po_number, $expense->payment_reference);
         $this->assertSame($this->supplier->name, $expense->payee);
@@ -245,58 +210,9 @@ class AutoExpenseTest extends QaTestCase
         ]);
     }
 
-    public function test_an_external_transfer_posts_the_carrier_cost(): void
-    {
-        $this->pack($this->warehouse, 'standard');
-        $transfer = $this->acceptedTransfer(5);
-
-        $this->actingAs($this->admin)
-            ->post(route('stock-transfers.send', $transfer), [
-                'delivery_type' => 'external',
-                'carrier_name' => 'QA Couriers',
-                'delivery_cost' => 800,
-                'delivery_payment_timing' => StockTransfer::TIMING_ON_ARRIVAL,
-                'delivery_cost_paid' => true,
-            ])
-            ->assertRedirect();
-
-        $expense = $this->linkedExpense('stock_transfer', $transfer->id);
-
-        $this->assertNotNull($expense);
-        $this->assertSame($this->warehouse->id, (int) $expense->branch_id);
-        $this->assertEquals(800, (float) $expense->amount);
-        $this->assertSame('QA Couriers', $expense->payee);
-        $this->assertSame($transfer->reference, $expense->payment_reference);
-    }
-
-    public function test_an_internal_dispatch_does_not_post_a_carrier_cost(): void
-    {
-        $this->pack($this->warehouse);
-        $vehicle = $this->vehicle($this->warehouse);
-        $this->assign($vehicle);
-        $transfer = $this->acceptedTransfer(5);
-
-        $deliveryUser = User::create([
-            'name' => 'QA Delivery Staff',
-            'email' => 'qa.delivery.auto@example.test',
-            'password' => Hash::make('password'),
-            'branch_id' => $this->warehouse->id,
-        ]);
-
-        $this->actingAs($this->admin)
-            ->post(route('stock-transfers.send', $transfer), [
-                'delivery_type' => 'internal',
-                'assigned_to_user_id' => $deliveryUser->id,
-                'vehicle_id' => $vehicle->id,
-            ])
-            ->assertRedirect();
-
-        $this->assertNull($this->linkedExpense('stock_transfer', $transfer->id));
-    }
-
     public function test_auto_expenses_are_read_only_in_the_register(): void
     {
-        $vehicle = $this->vehicle($this->branch);
+        $vehicle = $this->vehicle();
         $this->assign($vehicle);
         $entry = $this->logFuel($vehicle, VehicleFuelEntry::TYPE_TOP_UP, 700, ['paid_via' => 'cash']);
         $expense = $this->linkedExpense('fuel_entry', $entry->id);
@@ -304,7 +220,6 @@ class AutoExpenseTest extends QaTestCase
         $this->actingAs($this->admin)
             ->put(route('expenses.update', $expense), [
                 'expense_category_id' => $expense->expense_category_id,
-                'branch_id' => $this->branch->id,
                 'expense_date' => now()->toDateString(),
                 'payment_method' => 'cash',
                 'amount' => 1,
@@ -321,7 +236,7 @@ class AutoExpenseTest extends QaTestCase
 
     public function test_the_register_exposes_the_auto_flag_and_source_label(): void
     {
-        $vehicle = $this->vehicle($this->branch);
+        $vehicle = $this->vehicle();
         $this->assign($vehicle);
         $this->logFuel($vehicle, VehicleFuelEntry::TYPE_TOP_UP, 400, ['paid_via' => 'cash']);
 

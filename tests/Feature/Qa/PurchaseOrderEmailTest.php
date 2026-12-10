@@ -6,6 +6,7 @@ use App\Mail\PurchaseOrderMail;
 use App\Models\PurchaseOrder;
 use App\Models\PurchaseOrderEmail;
 use App\Models\User;
+use Illuminate\Mail\PendingMail;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
@@ -22,7 +23,6 @@ class PurchaseOrderEmailTest extends QaTestCase
     {
         $this->actingAs($this->admin)->post(route('purchase-orders.store'), [
             'supplier_id' => $this->supplier->id,
-            'branch_id' => $this->warehouse->id,
             'order_date' => now()->toDateString(),
             'items' => [
                 ['product_id' => $this->productA->id, 'quantity' => 10, 'cost' => 60],
@@ -40,10 +40,6 @@ class PurchaseOrderEmailTest extends QaTestCase
     public function test_the_success_message_reaches_the_next_page_as_a_shared_flash(): void
     {
         Mail::fake();
-        $this->warehouse->update([
-            'warehouse_pack' => 'advanced',
-            'warehouse_features' => \App\Models\Branch::warehousePackFeatures('advanced'),
-        ]);
         $this->withSupplierEmail();
         $po = $this->createPo();
 
@@ -52,7 +48,7 @@ class PurchaseOrderEmailTest extends QaTestCase
             ->assertRedirect();
 
         $this->actingAs($this->admin)
-            ->get('/warehousing?tab=inbound&branch='.$this->warehouse->id)
+            ->get('/warehousing?tab=inbound')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page->where(
                 'flash.success',
@@ -77,7 +73,6 @@ class PurchaseOrderEmailTest extends QaTestCase
     {
         Mail::fake();
         $this->withSupplierEmail();
-        $this->warehouse->update(['address' => '123 Industrial Area, Nairobi']);
         $po = $this->createPo();
 
         $this->actingAs($this->admin)
@@ -87,13 +82,11 @@ class PurchaseOrderEmailTest extends QaTestCase
 
         Mail::assertSent(PurchaseOrderMail::class, function (PurchaseOrderMail $mail) use ($po) {
             $attachments = $mail->attachments();
-            $html = (string) $mail->render();
 
             return $mail->hasTo('orders@qa-supplier.test')
                 && $mail->purchaseOrder->id === $po->id
                 && count($attachments) === 1
-                && $attachments[0]->as === "PO_{$po->po_number}.pdf"
-                && str_contains($html, '123 Industrial Area, Nairobi');
+                && $attachments[0]->as === "PO_{$po->po_number}.pdf";
         });
 
         $log = PurchaseOrderEmail::firstOrFail();
@@ -153,7 +146,7 @@ class PurchaseOrderEmailTest extends QaTestCase
         $this->withSupplierEmail();
         $po = $this->createPo();
 
-        $pending = Mockery::mock(\Illuminate\Mail\PendingMail::class);
+        $pending = Mockery::mock(PendingMail::class);
         $pending->shouldReceive('send')->once()->andThrow(new \RuntimeException('SMTP connection refused'));
 
         $mailer = Mockery::mock();
@@ -185,7 +178,6 @@ class PurchaseOrderEmailTest extends QaTestCase
             'name' => 'QA Sales Clerk',
             'email' => 'qa.sales.'.Str::lower(Str::random(6)).'@example.test',
             'password' => Hash::make('password'),
-            'branch_id' => $this->warehouse->id,
         ]);
         $clerk->givePermissionTo('access-warehousing');
 

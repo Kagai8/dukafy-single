@@ -13,7 +13,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Product labels — {{ $branch->name }}</title>
+    <title>Product labels — {{ \App\Models\CompanySetting::active()?->name ?? 'Store' }}</title>
     <style>
         * { box-sizing: border-box; }
         body {
@@ -108,7 +108,7 @@
             text-align: center;
             white-space: nowrap;
         }
-        .branch {
+        .store {
             font-size: 8px;
             color: #9ca3af;
             white-space: nowrap;
@@ -138,19 +138,19 @@
 <body>
     <div class="toolbar">
         <div>
-            <h1>Product labels — {{ $branch->name }}</h1>
+            <h1>Product labels — {{ \App\Models\CompanySetting::active()?->name ?? 'Store' }}</h1>
             <p>{{ $labels->count() }} label{{ $labels->count() === 1 ? '' : 's' }} · {{ ucfirst($size) }} size</p>
         </div>
         <div class="spacer"></div>
-        <a href="?branch={{ $branch->id }}&type=products&size=small" class="{{ $size === 'small' ? 'active' : '' }}">Small</a>
-        <a href="?branch={{ $branch->id }}&type=products&size=medium" class="{{ $size === 'medium' ? 'active' : '' }}">Medium</a>
-        <a href="?branch={{ $branch->id }}&type=products&size=large" class="{{ $size === 'large' ? 'active' : '' }}">Large</a>
+        <a href="?type=products&size=small" class="{{ $size === 'small' ? 'active' : '' }}">Small</a>
+        <a href="?type=products&size=medium" class="{{ $size === 'medium' ? 'active' : '' }}">Medium</a>
+        <a href="?type=products&size=large" class="{{ $size === 'large' ? 'active' : '' }}">Large</a>
         <button type="button" class="primary" onclick="window.print()">Print</button>
     </div>
 
     <div class="sheet">
         @if ($labels->isEmpty())
-            <div class="empty">No products with stock to label for {{ $branch->name }}.</div>
+            <div class="empty">No products with stock to label for {{ \App\Models\CompanySetting::active()?->name ?? 'Store' }}.</div>
         @else
             <div class="grid">
                 @foreach ($labels as $label)
@@ -167,7 +167,7 @@
                                 <div class="price">KES {{ number_format($label['price'], 2) }}</div>
                                 <div class="sku">{{ $label['sku'] ?? 'NO-SKU' }}</div>
                             </div>
-                            <div class="branch">{{ $branch->name }}</div>
+                            <div class="store">{{ \App\Models\CompanySetting::active()?->name ?? 'Store' }}</div>
                         </div>
                     </div>
                 @endforeach

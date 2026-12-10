@@ -2,8 +2,8 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\BranchDrawerSetting;
 use App\Models\DrawerOpen;
+use App\Models\DrawerSetting;
 use App\Models\Payment;
 use App\Models\PosSale;
 use App\Support\DrawerTicket;
@@ -23,20 +23,16 @@ class DrawerController extends Controller
         $user = Auth::user();
         $data = $request->validate(['sale_id' => ['required', 'integer']]);
 
-        $setting = BranchDrawerSetting::query()
-            ->where('branch_id', $user->branch_id)
-            ->first();
+        $setting = DrawerSetting::query()->first();
 
         if (! $setting?->enabled) {
             return response()->json(['enabled' => false]);
         }
 
-        $sale = PosSale::query()
-            ->where('branch_id', $user->branch_id)
-            ->find($data['sale_id']);
+        $sale = PosSale::query()->find($data['sale_id']);
 
         if (! $sale) {
-            return response()->json(['enabled' => true, 'error' => 'That sale does not belong to this branch.'], 404);
+            return response()->json(['enabled' => true, 'error' => 'That sale could not be found.'], 404);
         }
 
         if ($sale->status !== 'completed') {
@@ -48,7 +44,7 @@ class DrawerController extends Controller
         }
 
         if ($setting->trigger === 'cash' && ! $this->hasCashPayment($sale)) {
-            return response()->json(['enabled' => true, 'error' => 'This branch opens the drawer for cash sales only.'], 422);
+            return response()->json(['enabled' => true, 'error' => 'This store opens the drawer for cash sales only.'], 422);
         }
 
         return response()->json($this->issue($setting, $user->id, $sale));
@@ -66,11 +62,7 @@ class DrawerController extends Controller
             'detail' => ['nullable', 'string', 'max:255'],
         ]);
 
-        $user = Auth::user();
-
-        $audit = DrawerOpen::query()
-            ->where('branch_id', $user->branch_id)
-            ->find($data['audit_id']);
+        $audit = DrawerOpen::query()->find($data['audit_id']);
 
         if (! $audit || $audit->result !== 'issued') {
             return response()->json(['updated' => false], 200);
@@ -87,12 +79,10 @@ class DrawerController extends Controller
         ]);
 
         if ($audit->trigger === 'test') {
-            BranchDrawerSetting::query()
-                ->where('branch_id', $user->branch_id)
-                ->update([
-                    'last_tested_at' => now(),
-                    'last_test_status' => $data['result'] === 'opened' ? 'ok' : 'failed',
-                ]);
+            DrawerSetting::query()->update([
+                'last_tested_at' => now(),
+                'last_test_status' => $data['result'] === 'opened' ? 'ok' : 'failed',
+            ]);
         }
 
         return response()->json(['updated' => true]);
@@ -104,16 +94,14 @@ class DrawerController extends Controller
     public function test(): JsonResponse
     {
         $user = Auth::user();
-        $setting = $this->settingForBranch((int) $user->branch_id);
+        $setting = $this->setting();
 
         return response()->json($this->issue($setting, $user->id, null, 'test'));
     }
 
     public function revealSecret(): JsonResponse
     {
-        $setting = BranchDrawerSetting::query()
-            ->where('branch_id', Auth::user()->branch_id)
-            ->first();
+        $setting = DrawerSetting::query()->first();
 
         if (! $setting) {
             return response()->json(['secret' => null], 404);
@@ -124,7 +112,7 @@ class DrawerController extends Controller
 
     public function regenerateSecret(): JsonResponse
     {
-        $setting = $this->settingForBranch((int) Auth::user()->branch_id);
+        $setting = $this->setting();
         $setting->update(['secret' => Str::random(48)]);
 
         return response()->json(['secret' => $setting->secret]);
@@ -170,8 +158,7 @@ class DrawerController extends Controller
         $data['device'] = $data['transport'] === 'simulator' ? null : $device;
         $data['baud'] = $data['transport'] === 'serial' ? (int) ($data['baud'] ?? 9600) : 9600;
 
-        $setting = $this->settingForBranch((int) Auth::user()->branch_id);
-        $setting->update($data);
+        $this->setting()->update($data);
 
         return back()->with(
             'success',
@@ -181,20 +168,19 @@ class DrawerController extends Controller
         );
     }
 
-    private function settingForBranch(int $branchId): BranchDrawerSetting
+    private function setting(): DrawerSetting
     {
-        return BranchDrawerSetting::query()->firstOrCreate(['branch_id' => $branchId]);
+        return DrawerSetting::query()->firstOrCreate([]);
     }
 
     /**
      * @return array<string, mixed>
      */
-    private function issue(BranchDrawerSetting $setting, int $userId, ?PosSale $sale, string $trigger = 'sale'): array
+    private function issue(DrawerSetting $setting, int $userId, ?PosSale $sale, string $trigger = 'sale'): array
     {
         $isTest = $trigger === 'test';
 
         $audit = DrawerOpen::create([
-            'branch_id' => $setting->branch_id,
             'user_id' => $userId,
             'pos_sale_id' => $sale?->id,
             'receipt_number' => $sale?->receipt_number,
@@ -207,7 +193,7 @@ class DrawerController extends Controller
             'enabled' => true,
             'ticket' => DrawerTicket::issue(
                 $setting->secret,
-                (int) $setting->branch_id,
+                0,
                 $userId,
                 $sale?->id,
                 $sale?->receipt_number,

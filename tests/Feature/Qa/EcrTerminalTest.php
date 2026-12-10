@@ -2,21 +2,20 @@
 
 namespace Tests\Feature\Qa;
 
-use App\Models\BranchDrawerSetting;
-use App\Models\BranchPaymentSetting;
+use App\Models\DrawerSetting;
+use App\Models\PaymentSetting;
 use App\Support\DrawerTicket;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /**
  * QA: the ECR path signs one short-lived charge for the local bridge, only
- * when the branch chose the bridge provider, and the amount travels in cents.
+ * when the store chose the bridge provider, and the amount travels in cents.
  */
 class EcrTerminalTest extends QaTestCase
 {
-    private function cardSetting(array $overrides = []): BranchPaymentSetting
+    private function cardSetting(array $overrides = []): PaymentSetting
     {
-        return BranchPaymentSetting::create(array_merge([
-            'branch_id' => $this->admin->branch_id,
+        return PaymentSetting::create(array_merge([
             'method' => 'card',
             'provider' => 'ecr',
             'environment' => 'sandbox',
@@ -31,7 +30,7 @@ class EcrTerminalTest extends QaTestCase
         ], $overrides));
     }
 
-    public function test_ecr_branch_gets_a_signed_charge_ticket(): void
+    public function test_ecr_store_gets_a_signed_charge_ticket(): void
     {
         $this->cardSetting();
 
@@ -49,17 +48,14 @@ class EcrTerminalTest extends QaTestCase
         );
         $this->assertStringStartsWith('ECR-', $payload['reference']);
 
-        $bridge = BranchDrawerSetting::where(
-            'branch_id',
-            $this->admin->branch_id,
-        )->firstOrFail();
+        $bridge = DrawerSetting::query()->firstOrFail();
 
         $this->assertNotEmpty($bridge->secret);
 
         $claims = DrawerTicket::verify($bridge->secret, $payload['ticket']);
 
         $this->assertSame('ecr', $claims['typ']);
-        $this->assertSame($this->admin->branch_id, $claims['bid']);
+        $this->assertSame(0, $claims['bid']);
         $this->assertSame(1250, $claims['amt']);
         $this->assertSame('KES', $claims['cur']);
         $this->assertSame($payload['reference'], $claims['ref']);
@@ -83,10 +79,7 @@ class EcrTerminalTest extends QaTestCase
             ->assertOk()
             ->json();
 
-        $bridge = BranchDrawerSetting::where(
-            'branch_id',
-            $this->admin->branch_id,
-        )->firstOrFail();
+        $bridge = DrawerSetting::query()->firstOrFail();
 
         $claims = DrawerTicket::verify($bridge->secret, $payload['ticket']);
 
@@ -95,7 +88,7 @@ class EcrTerminalTest extends QaTestCase
         $this->assertSame('http://10.0.0.20:17890/ecr/charge', $payload['charge_url']);
     }
 
-    public function test_non_ecr_branches_issue_nothing(): void
+    public function test_non_ecr_settings_issue_nothing(): void
     {
         $this->cardSetting([
             'provider' => 'card',
@@ -107,7 +100,7 @@ class EcrTerminalTest extends QaTestCase
             ->assertOk()
             ->assertJson(['enabled' => false]);
 
-        $this->assertSame(0, BranchDrawerSetting::count());
+        $this->assertSame(0, DrawerSetting::count());
     }
 
     public function test_switched_off_card_method_issues_nothing(): void
@@ -119,7 +112,7 @@ class EcrTerminalTest extends QaTestCase
             ->assertOk()
             ->assertJson([
                 'enabled' => false,
-                'error' => 'Card payments are switched off at this branch.',
+                'error' => 'Card payments are switched off.',
             ]);
     }
 
@@ -163,10 +156,7 @@ class EcrTerminalTest extends QaTestCase
             ])
             ->assertRedirect();
 
-        $setting = BranchPaymentSetting::where(
-            'branch_id',
-            $this->admin->branch_id,
-        )->where('method', 'card')->firstOrFail();
+        $setting = PaymentSetting::where('method', 'card')->firstOrFail();
 
         $this->assertSame('ecr', $setting->provider);
         $this->assertTrue($setting->isEcr());
@@ -196,7 +186,7 @@ class EcrTerminalTest extends QaTestCase
             ])
             ->assertSessionHasErrors('bridge_url');
 
-        $this->assertSame(0, BranchPaymentSetting::count());
+        $this->assertSame(0, PaymentSetting::count());
     }
 
     public function test_live_ecr_settings_require_a_terminal_id(): void

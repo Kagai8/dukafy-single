@@ -2,10 +2,11 @@
 
 namespace App\Models;
 
+use App\Support\BinAllocations;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Carbon;
 
 /**
  * App\Models\Stock
@@ -14,14 +15,12 @@ use Illuminate\Support\Facades\Auth;
  *
  * @property int $id
  * @property int $product_id
- * @property int $branch_id
  * @property float $current_stock
  * @property float $reorder_level
  * @property float $reorder_quantity
- * @property \Illuminate\Support\Carbon|null $created_at
- * @property \Illuminate\Support\Carbon|null $updated_at
- * @property-read \App\Models\Product|null $product
- * @property-read \App\Models\Branch|null $branch
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
+ * @property-read Product|null $product
  *
  * @method static \Illuminate\Database\Eloquent\Builder<static> newModelQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static> newQuery()
@@ -47,7 +46,6 @@ class Stock extends Model
 
     protected $fillable = [
         'product_id',
-        'branch_id',
         'current_stock',
         'opening_stock',
         'reorder_level',
@@ -64,19 +62,11 @@ class Stock extends Model
     // Relationships
 
     /**
-     * @return BelongsTo<\App\Models\Product, $this>
+     * @return BelongsTo<Product, $this>
      */
     public function product(): BelongsTo
     {
         return $this->belongsTo(Product::class);
-    }
-
-    /**
-     * @return BelongsTo<\App\Models\Branch, $this>
-     */
-    public function branch(): BelongsTo
-    {
-        return $this->belongsTo(Branch::class);
     }
 
     // Helper: Checks if the stock level is below the defined reorder threshold
@@ -87,29 +77,11 @@ class Stock extends Model
 
     protected static function booted(): void
     {
-        // 1. READ ACCESS: Applies the filter logic we just fixed above
-        static::addGlobalScope(new \App\Models\Scopes\BranchScope);
-
-        // 2. WRITE ACCESS: Forces branch_id for restricted users
-        static::creating(function ($model) {
-            $user = Auth::user();
-
-            // 🟢 FIX: Calculate Global Access from the Role
-            // Reuse isGlobal() so write access matches the read-side BranchScope.
-            $hasGlobalAccess = $user && $user->isGlobal();
-
-            // If user exists AND does NOT have global access...
-            if ($user && ! $hasGlobalAccess) {
-                // ...force the stock to belong to their branch
-                $model->branch_id = $user->branch_id;
-            }
-        });
-
-        // 3. BIN CONSISTENCY: whatever flow moved the stock (sale, transfer,
-        // adjustment), allocations may never hold more than the new total.
+        // BIN CONSISTENCY: whatever flow moved the stock (sale, adjustment),
+        // allocations may never hold more than the new total.
         static::updated(function (Stock $stock) {
             if ($stock->wasChanged('current_stock')) {
-                \App\Support\BinAllocations::reconcile($stock);
+                BinAllocations::reconcile($stock);
             }
         });
     }

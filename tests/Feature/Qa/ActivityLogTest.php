@@ -29,7 +29,6 @@ class ActivityLogTest extends QaTestCase
 
         $this->assertSame($this->admin->id, $log->user_id);
         $this->assertSame($invoice->invoice_number, $log->changes['invoice_number']);
-        $this->assertSame($invoice->branch_id, $log->branch_id);
     }
 
     public function test_user_updates_never_capture_the_password_hash(): void

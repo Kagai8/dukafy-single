@@ -3,13 +3,11 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Str;
 
-class BranchDrawerSetting extends Model
+class DrawerSetting extends Model
 {
     protected $fillable = [
-        'branch_id',
         'enabled',
         'trigger',
         'bridge_url',
@@ -43,11 +41,6 @@ class BranchDrawerSetting extends Model
         static::creating(function (self $setting) {
             $setting->secret ??= Str::random(48);
         });
-    }
-
-    public function branch(): BelongsTo
-    {
-        return $this->belongsTo(Branch::class);
     }
 
     public function openEndpoint(): string

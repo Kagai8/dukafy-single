@@ -26,15 +26,15 @@
     };
 @endphp
 
-<x-pdf-layout :doc-title="$docTitle" :doc-ref="'RPT-' . now()->format('Ymd-His')" :branch="$branch" :compact="count($cards) > 6">
+<x-pdf-layout :doc-title="$docTitle" :doc-ref="'RPT-' . now()->format('Ymd-His')" :compact="count($cards) > 6">
     <table class="info-table" style="margin-bottom: 12px;">
         <tr>
             <th style="width: 20%;">Report</th>
             <td>{{ $payload['title'] ?? 'Report' }}</td>
             <th style="width: 15%;">Period</th>
             <td>{{ $payload['period_label'] ?? '' }}</td>
-            <th style="width: 15%;">Branch</th>
-            <td>{{ $branch->name ?? 'All branches' }}</td>
+            <th style="width: 15%;">Store</th>
+            <td>{{ \App\Models\CompanySetting::active()?->name ?? 'Store' }}</td>
         </tr>
     </table>
 

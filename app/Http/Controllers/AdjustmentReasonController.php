@@ -12,7 +12,11 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
-use Maatwebsite\Excel\Facades\Excel; // Kept Log usage from BrandController pattern
+use Maatwebsite\Excel\Concerns\FromCollection;
+use Maatwebsite\Excel\Concerns\WithHeadings;
+use Maatwebsite\Excel\Facades\Excel;
+
+ // Kept Log usage from BrandController pattern
 
 // We don't need PhpSpreadsheet/Storage for this simplified controller
 
@@ -227,7 +231,7 @@ class AdjustmentReasonController extends Controller
     public function exportSingleExcel(AdjustmentReason $adjustmentreason)
     {
         return Excel::download(
-            new class($adjustmentreason) implements \Maatwebsite\Excel\Concerns\FromCollection, \Maatwebsite\Excel\Concerns\WithHeadings
+            new class($adjustmentreason) implements FromCollection, WithHeadings
             {
                 protected $reason;
 
@@ -288,7 +292,7 @@ class AdjustmentReasonController extends Controller
         }
 
         return Excel::download(
-            new class($reasons) implements \Maatwebsite\Excel\Concerns\FromCollection, \Maatwebsite\Excel\Concerns\WithHeadings
+            new class($reasons) implements FromCollection, WithHeadings
             {
                 protected $reasons;
 

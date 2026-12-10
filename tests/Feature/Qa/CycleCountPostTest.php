@@ -2,7 +2,6 @@
 
 namespace Tests\Feature\Qa;
 
-use App\Models\Branch;
 use App\Models\StockAdjustment;
 use App\Models\StockCountSession;
 use App\Models\StockLocationAllocation;
@@ -17,31 +16,18 @@ use Inertia\Testing\AssertableInertia as Assert;
  */
 class CycleCountPostTest extends QaTestCase
 {
-    protected function pack(Branch $branch, string $pack = 'advanced'): Branch
-    {
-        $branch->update([
-            'warehouse_pack' => $pack,
-            'warehouse_features' => Branch::warehousePackFeatures($pack),
-        ]);
-
-        return $branch->fresh();
-    }
-
-    protected function bin(Branch $branch, string $code = 'B-01'): WarehouseLocation
+    protected function bin(string $code = 'B-01'): WarehouseLocation
     {
         return WarehouseLocation::create([
-            'branch_id' => $branch->id,
             'kind' => WarehouseLocation::KIND_BIN,
             'code' => $code,
+            'name' => $code,
         ]);
     }
 
-    protected function open(Branch $branch, string $scope = 'product', ?int $locationId = null): StockCountSession
+    protected function open(string $scope = 'product', ?int $locationId = null): StockCountSession
     {
-        $this->pack($branch);
-
         $this->actingAs($this->admin)->post('/warehousing/counts', [
-            'branch_id' => $branch->id,
             'scope' => $scope,
             'warehouse_location_id' => $locationId,
         ])->assertRedirect();
@@ -56,7 +42,6 @@ class CycleCountPostTest extends QaTestCase
             [
                 'name' => 'QA Count Counter',
                 'password' => Hash::make('password'),
-                'branch_id' => $this->warehouse->id,
             ],
         );
 
@@ -95,7 +80,6 @@ class CycleCountPostTest extends QaTestCase
     protected function putaway(WarehouseLocation $bin, int $productId, int $quantity): void
     {
         $this->actingAs($this->admin)->post('/warehousing/putaway', [
-            'branch_id' => $bin->branch_id,
             'warehouse_location_id' => $bin->id,
             'product_id' => $productId,
             'quantity' => $quantity,
@@ -104,7 +88,7 @@ class CycleCountPostTest extends QaTestCase
 
     public function test_counted_quantities_are_saved_and_cleared(): void
     {
-        $session = $this->open($this->warehouse);
+        $session = $this->open();
         [$lineA, $lineB] = $session->lines()->orderBy('id')->get()->all();
 
         $this->actingAs($this->admin)
@@ -141,7 +125,7 @@ class CycleCountPostTest extends QaTestCase
 
     public function test_saving_rejects_unknown_lines_and_negative_counts(): void
     {
-        $session = $this->open($this->warehouse);
+        $session = $this->open();
         $line = $session->lines()->orderBy('id')->firstOrFail();
 
         $this->actingAs($this->admin)
@@ -161,7 +145,7 @@ class CycleCountPostTest extends QaTestCase
 
     public function test_posting_refuses_while_lines_are_blank(): void
     {
-        $session = $this->open($this->warehouse);
+        $session = $this->open();
 
         $this->postCount($session)
             ->assertRedirect()
@@ -169,12 +153,12 @@ class CycleCountPostTest extends QaTestCase
 
         $this->assertSame(StockCountSession::STATUS_OPEN, $session->fresh()->status);
         $this->assertSame(0, StockAdjustment::where('movement_type', 'cycle_count')->count());
-        $this->assertSame(100, $this->qty($this->productA, $this->warehouse));
+        $this->assertSame(100, $this->qty($this->productA));
     }
 
     public function test_posting_writes_only_variances_through_the_ledger(): void
     {
-        $session = $this->open($this->warehouse);
+        $session = $this->open();
         [$lineA, $lineB] = $session->lines()->orderBy('id')->get()->all();
 
         // Product A lost five units; product B matched the sheet.
@@ -182,14 +166,13 @@ class CycleCountPostTest extends QaTestCase
 
         $this->postCount($session)
             ->assertRedirect(route('warehousing.index', [
-                'branch' => $this->warehouse->id,
                 'tab' => 'counts',
                 'sub' => 'history',
                 'count' => $session->id,
             ]));
 
-        $this->assertSame(95, $this->qty($this->productA, $this->warehouse));
-        $this->assertSame(50, $this->qty($this->productB, $this->warehouse));
+        $this->assertSame(95, $this->qty($this->productA));
+        $this->assertSame(50, $this->qty($this->productB));
 
         $adjustments = StockAdjustment::where('movement_type', 'cycle_count')->get();
 
@@ -206,7 +189,7 @@ class CycleCountPostTest extends QaTestCase
         $this->assertSame($session->id, (int) $adjustment->source_id);
         $this->assertSame($this->reasonId('Cycle count'), (int) $adjustment->adjustment_reason_id);
         $this->assertStringContainsString($session->reference, (string) $adjustment->notes);
-        $this->assertStringContainsString('whole branch', (string) $adjustment->notes);
+        $this->assertStringContainsString('whole store', (string) $adjustment->notes);
         $this->assertSame($this->admin->id, (int) $adjustment->user_id);
 
         $session->refresh();
@@ -218,13 +201,13 @@ class CycleCountPostTest extends QaTestCase
         // Posting the same sheet twice cannot double-book the variance.
         $this->postCount($session)->assertSessionHas('error');
 
-        $this->assertSame(95, $this->qty($this->productA, $this->warehouse));
+        $this->assertSame(95, $this->qty($this->productA));
         $this->assertSame(1, StockAdjustment::where('movement_type', 'cycle_count')->count());
     }
 
     public function test_the_person_who_counted_a_variance_cannot_post_the_sheet(): void
     {
-        $session = $this->open($this->warehouse);
+        $session = $this->open();
         [$lineA, $lineB] = $session->lines()->orderBy('id')->get()->all();
 
         // The admin counts a five-unit shortage on line A.
@@ -238,7 +221,7 @@ class CycleCountPostTest extends QaTestCase
             ->assertRedirect();
 
         $this->actingAs($this->admin)
-            ->get('/warehousing?tab=counts&branch='.$this->warehouse->id.'&count='.$session->id)
+            ->get('/warehousing?tab=counts&count='.$session->id)
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('countDetail.self_counted_variance', true)
@@ -249,14 +232,13 @@ class CycleCountPostTest extends QaTestCase
             ->assertSessionHas('error', fn (string $message) => str_contains($message, 'different user'));
 
         $this->assertSame(StockCountSession::STATUS_OPEN, $session->fresh()->status);
-        $this->assertSame(100, $this->qty($this->productA, $this->warehouse));
+        $this->assertSame(100, $this->qty($this->productA));
 
         // A colleague with posting rights clears it.
         $poster = User::create([
             'name' => 'QA Count Poster',
             'email' => 'qa.count.poster@example.test',
             'password' => Hash::make('password'),
-            'branch_id' => $this->warehouse->id,
         ]);
         $poster->givePermissionTo(['access-warehousing', 'access-cycle-counts', 'post-cycle-counts']);
 
@@ -264,19 +246,19 @@ class CycleCountPostTest extends QaTestCase
             ->post('/warehousing/counts/'.$session->id.'/post')
             ->assertRedirect();
 
-        $this->assertSame(95, $this->qty($this->productA, $this->warehouse));
+        $this->assertSame(95, $this->qty($this->productA));
         $this->assertSame($poster->id, (int) $session->fresh()->posted_by_id);
     }
 
     public function test_counting_more_than_expected_adds_stock(): void
     {
-        $session = $this->open($this->warehouse);
+        $session = $this->open();
         [$lineA, $lineB] = $session->lines()->orderBy('id')->get()->all();
 
         $this->saveCounts($session, [$lineA->id => 110, $lineB->id => 50])->assertRedirect();
         $this->postCount($session)->assertRedirect();
 
-        $this->assertSame(110, $this->qty($this->productA, $this->warehouse));
+        $this->assertSame(110, $this->qty($this->productA));
 
         $adjustment = StockAdjustment::where('movement_type', 'cycle_count')->sole();
 
@@ -286,13 +268,12 @@ class CycleCountPostTest extends QaTestCase
         $this->assertSame(110, (int) $adjustment->new_stock);
     }
 
-    public function test_bin_counts_sync_the_allocation_and_the_branch_total(): void
+    public function test_bin_counts_sync_the_allocation_and_the_store_total(): void
     {
-        $this->pack($this->warehouse);
-        $bin = $this->bin($this->warehouse);
+        $bin = $this->bin();
         $this->putaway($bin, $this->productA->id, 40);
 
-        $session = $this->open($this->warehouse, 'bin', $bin->id);
+        $session = $this->open('bin', $bin->id);
         $line = $session->lines()->sole();
 
         $this->assertSame(40, (int) $line->system_qty);
@@ -306,7 +287,7 @@ class CycleCountPostTest extends QaTestCase
             ->sole();
 
         $this->assertSame(38, (int) $allocation->quantity);
-        $this->assertSame(98, $this->qty($this->productA, $this->warehouse));
+        $this->assertSame(98, $this->qty($this->productA));
 
         $adjustment = StockAdjustment::where('movement_type', 'cycle_count')->sole();
 
@@ -317,11 +298,10 @@ class CycleCountPostTest extends QaTestCase
 
     public function test_a_bin_counted_down_to_zero_loses_its_allocation(): void
     {
-        $this->pack($this->warehouse);
-        $bin = $this->bin($this->warehouse);
+        $bin = $this->bin();
         $this->putaway($bin, $this->productB->id, 20);
 
-        $session = $this->open($this->warehouse, 'bin', $bin->id);
+        $session = $this->open('bin', $bin->id);
         $line = $session->lines()->sole();
 
         $this->saveCounts($session, [$line->id => 0])->assertRedirect();
@@ -332,19 +312,18 @@ class CycleCountPostTest extends QaTestCase
             ->where('product_id', $this->productB->id)
             ->count());
 
-        $this->assertSame(30, $this->qty($this->productB, $this->warehouse));
+        $this->assertSame(30, $this->qty($this->productB));
     }
 
     public function test_saving_needs_perform_and_posting_needs_post_permissions(): void
     {
-        $session = $this->open($this->warehouse);
+        $session = $this->open();
         $line = $session->lines()->orderBy('id')->firstOrFail();
 
         $counter = User::create([
             'name' => 'QA Count Clerk',
             'email' => 'qa.count.clerk@example.test',
             'password' => Hash::make('password'),
-            'branch_id' => $this->warehouse->id,
         ]);
         $counter->givePermissionTo(['access-warehousing', 'access-cycle-counts', 'perform-cycle-counts']);
 
@@ -363,26 +342,9 @@ class CycleCountPostTest extends QaTestCase
         $this->assertSame(StockCountSession::STATUS_OPEN, $session->fresh()->status);
     }
 
-    public function test_standard_pack_sheets_cannot_be_posted(): void
-    {
-        $session = $this->open($this->warehouse);
-        [$lineA, $lineB] = $session->lines()->orderBy('id')->get()->all();
-
-        $this->saveCounts($session, [$lineA->id => 95, $lineB->id => 50])->assertRedirect();
-
-        $this->pack($this->warehouse, 'standard');
-
-        $this->actingAs($this->admin)
-            ->post('/warehousing/counts/'.$session->id.'/post')
-            ->assertForbidden();
-
-        $this->assertSame(StockCountSession::STATUS_OPEN, $session->fresh()->status);
-        $this->assertSame(100, $this->qty($this->productA, $this->warehouse));
-    }
-
     public function test_the_sheet_detail_is_blind_for_counters_and_open_for_posters(): void
     {
-        $session = $this->open($this->warehouse);
+        $session = $this->open();
         [$lineA, $lineB] = $session->lines()->orderBy('id')->get()->all();
 
         $this->saveCounts($session, [$lineA->id => 95, $lineB->id => null])->assertRedirect();
@@ -391,12 +353,11 @@ class CycleCountPostTest extends QaTestCase
             'name' => 'QA Blind Clerk',
             'email' => 'qa.blind.clerk@example.test',
             'password' => Hash::make('password'),
-            'branch_id' => $this->warehouse->id,
         ]);
         $counter->givePermissionTo(['access-warehousing', 'access-cycle-counts', 'perform-cycle-counts']);
 
         $this->actingAs($counter)
-            ->get('/warehousing?tab=counts&branch='.$this->warehouse->id.'&count='.$session->id)
+            ->get('/warehousing?tab=counts&count='.$session->id)
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('countDetail.blind', true)
@@ -409,7 +370,7 @@ class CycleCountPostTest extends QaTestCase
             );
 
         $this->actingAs($this->admin)
-            ->get('/warehousing?tab=counts&branch='.$this->warehouse->id.'&count='.$session->id)
+            ->get('/warehousing?tab=counts&count='.$session->id)
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('countDetail.blind', false)
@@ -423,18 +384,18 @@ class CycleCountPostTest extends QaTestCase
 
     public function test_live_counts_list_open_sheets_and_history_lists_closed_ones(): void
     {
-        $open = $this->open($this->warehouse);
+        $open = $this->open();
 
-        $cancelled = $this->open($this->warehouse);
+        $cancelled = $this->open();
         $this->post('/warehousing/counts/'.$cancelled->id.'/cancel')->assertRedirect();
 
-        $posted = $this->open($this->warehouse);
+        $posted = $this->open();
         [$lineA, $lineB] = $posted->lines()->orderBy('id')->get()->all();
         $this->saveCounts($posted, [$lineA->id => 95, $lineB->id => 50])->assertRedirect();
         $this->postCount($posted)->assertRedirect();
 
         $this->actingAs($this->admin)
-            ->get('/warehousing?tab=counts&branch='.$this->warehouse->id)
+            ->get('/warehousing?tab=counts')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('countSub', 'live')
@@ -443,7 +404,7 @@ class CycleCountPostTest extends QaTestCase
             );
 
         $this->actingAs($this->admin)
-            ->get('/warehousing?tab=counts&sub=history&branch='.$this->warehouse->id)
+            ->get('/warehousing?tab=counts&sub=history')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('countSub', 'history')
@@ -458,10 +419,10 @@ class CycleCountPostTest extends QaTestCase
 
     public function test_unknown_count_sub_tabs_fall_back_to_live(): void
     {
-        $this->open($this->warehouse);
+        $this->open();
 
         $this->actingAs($this->admin)
-            ->get('/warehousing?tab=counts&sub=bogus&branch='.$this->warehouse->id)
+            ->get('/warehousing?tab=counts&sub=bogus')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('countSub', 'live')
@@ -469,16 +430,16 @@ class CycleCountPostTest extends QaTestCase
             );
     }
 
-    public function test_the_count_summary_describes_the_branch_in_both_sub_tabs(): void
+    public function test_the_count_summary_describes_the_store_in_both_sub_tabs(): void
     {
-        $open = $this->open($this->warehouse);
+        $open = $this->open();
         $this->saveCounts($open, [$open->lines()->orderBy('id')->value('id') => 100])
             ->assertRedirect();
 
-        $cancelled = $this->open($this->warehouse);
+        $cancelled = $this->open();
         $this->post('/warehousing/counts/'.$cancelled->id.'/cancel')->assertRedirect();
 
-        $posted = $this->open($this->warehouse);
+        $posted = $this->open();
         [$lineA, $lineB] = $posted->lines()->orderBy('id')->get()->all();
         $this->saveCounts($posted, [$lineA->id => 95, $lineB->id => 50])->assertRedirect();
         $this->postCount($posted)->assertRedirect();
@@ -487,7 +448,7 @@ class CycleCountPostTest extends QaTestCase
 
         foreach (['live', 'history'] as $sub) {
             $this->actingAs($this->admin)
-                ->get('/warehousing?tab=counts&sub='.$sub.'&branch='.$this->warehouse->id)
+                ->get('/warehousing?tab=counts&sub='.$sub)
                 ->assertOk()
                 ->assertInertia(fn (Assert $page) => $page
                     ->where('countSub', $sub)

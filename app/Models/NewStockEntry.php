@@ -2,10 +2,10 @@
 
 namespace App\Models;
 
-use App\Models\Scopes\BranchScope;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 
 /**
  * App\Models\NewStockEntry
@@ -15,18 +15,16 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $id
  * @property int $product_id
  * @property int $supplier_id
- * @property int $branch_id
  * @property float $quantity_received
  * @property string|null $invoice_number
  * @property int $quantity_transferred
  * @property string $status
  * @property int|null $user_id
- * @property \Illuminate\Support\Carbon|null $created_at
- * @property \Illuminate\Support\Carbon|null $updated_at
- * @property-read \App\Models\Product|null $product
- * @property-read \App\Models\Branch|null $branch
- * @property-read \App\Models\Supplier|null $supplier
- * @property-read \App\Models\User|null $user
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
+ * @property-read Product|null $product
+ * @property-read Supplier|null $supplier
+ * @property-read User|null $user
  *
  * @method static \Illuminate\Database\Eloquent\Builder<static> newModelQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static> newQuery()
@@ -56,7 +54,6 @@ class NewStockEntry extends Model
     protected $fillable = [
         'product_id',
         'supplier_id',
-        'branch_id',
         'quantity_received',
         'invoice_number',
         'quantity_transferred',
@@ -74,7 +71,7 @@ class NewStockEntry extends Model
     // --- Relationships ---
 
     /**
-     * @return BelongsTo<\App\Models\Product, $this>
+     * @return BelongsTo<Product, $this>
      */
     /**
      * Get the product associated with the new stock entry.
@@ -85,7 +82,7 @@ class NewStockEntry extends Model
     }
 
     /**
-     * @return BelongsTo<\App\Models\Supplier, $this>
+     * @return BelongsTo<Supplier, $this>
      */
     /**
      * Get the supplier who provided the goods.
@@ -96,18 +93,7 @@ class NewStockEntry extends Model
     }
 
     /**
-     * @return BelongsTo<\App\Models\Branch, $this>
-     */
-    /**
-     * Get the branch where the stock was received (implicitly the Warehouse).
-     */
-    public function branch(): BelongsTo
-    {
-        return $this->belongsTo(Branch::class);
-    }
-
-    /**
-     * @return BelongsTo<\App\Models\User, $this>
+     * @return BelongsTo<User, $this>
      */
     /**
      * Get the user who recorded the entry.
@@ -125,11 +111,5 @@ class NewStockEntry extends Model
     public function getAvailableToTransferAttribute(): int
     {
         return $this->quantity_received - $this->quantity_transferred;
-    }
-
-    protected static function booted(): void
-    {
-        // 🟢 Required Scope Registration
-        static::addGlobalScope(new BranchScope);
     }
 }

@@ -39,7 +39,6 @@ class WarrantyClaim extends Model
     }
 
     protected $fillable = [
-        'branch_id',
         'customer_id',
         'product_id',
         'stock_serial_id',
@@ -75,11 +74,6 @@ class WarrantyClaim extends Model
     public function product(): BelongsTo
     {
         return $this->belongsTo(Product::class);
-    }
-
-    public function branch(): BelongsTo
-    {
-        return $this->belongsTo(Branch::class);
     }
 
     public function customer(): BelongsTo

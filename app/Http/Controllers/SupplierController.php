@@ -9,8 +9,13 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
+use Maatwebsite\Excel\Concerns\FromCollection;
+use Maatwebsite\Excel\Concerns\WithColumnFormatting;
+use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Facades\Excel;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Style\NumberFormat;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
 class SupplierController extends Controller
@@ -257,7 +262,7 @@ class SupplierController extends Controller
     public function exportSingleExcel(Supplier $supplier)
     {
         return Excel::download(
-            new class($supplier) implements \Maatwebsite\Excel\Concerns\FromCollection, \Maatwebsite\Excel\Concerns\WithColumnFormatting, \Maatwebsite\Excel\Concerns\WithHeadings
+            new class($supplier) implements FromCollection, WithColumnFormatting, WithHeadings
             {
                 protected $supplier;
 
@@ -290,7 +295,7 @@ class SupplierController extends Controller
                 public function columnFormats(): array
                 {
                     return [
-                        'F' => \PhpOffice\PhpSpreadsheet\Style\NumberFormat::FORMAT_TEXT,
+                        'F' => NumberFormat::FORMAT_TEXT,
                     ];
                 }
             },
@@ -358,7 +363,7 @@ class SupplierController extends Controller
         }
 
         return Excel::download(
-            new class($suppliers) implements \Maatwebsite\Excel\Concerns\FromCollection, \Maatwebsite\Excel\Concerns\WithColumnFormatting, \Maatwebsite\Excel\Concerns\WithHeadings
+            new class($suppliers) implements FromCollection, WithColumnFormatting, WithHeadings
             {
                 protected $suppliers;
 
@@ -391,7 +396,7 @@ class SupplierController extends Controller
                 public function columnFormats(): array
                 {
                     return [
-                        'F' => \PhpOffice\PhpSpreadsheet\Style\NumberFormat::FORMAT_TEXT,
+                        'F' => NumberFormat::FORMAT_TEXT,
                     ];
                 }
             },
@@ -414,14 +419,14 @@ class SupplierController extends Controller
 
         // 🟢 Force the whole phone column to TEXT so Excel never shows 2.54712E+11
         $sheet->getStyle('C')->getNumberFormat()->setFormatCode(
-            \PhpOffice\PhpSpreadsheet\Style\NumberFormat::FORMAT_TEXT
+            NumberFormat::FORMAT_TEXT
         );
 
         // Example Row
         $sheet->setCellValue('A2', 'Sample Supplier Co');
         $sheet->setCellValue('B2', 'John Smith');
         // Explicit STRING write: stops PhpSpreadsheet auto-converting to a number
-        $sheet->setCellValueExplicit('C2', '254712345678', \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+        $sheet->setCellValueExplicit('C2', '254712345678', DataType::TYPE_STRING);
         $sheet->setCellValue('D2', 'contact@supplier.com');
         $sheet->setCellValue('E2', '123 Main St, City');
 

@@ -9,7 +9,6 @@ export interface CustomerPaymentRecordData {
     method: string;
     notes: string | null;
     customer_name: string;
-    branch_name: string;
     user_name: string;
     source_label: string;
 }
@@ -28,8 +27,6 @@ export function CustomerPaymentRecord({
             amountCaption="Amount paid out"
             partyLabel="Customer"
             partyName={payment.customer_name}
-            contextLabel="Branch"
-            contextValue={payment.branch_name}
             meta={[
                 {
                     icon: CalendarDays,

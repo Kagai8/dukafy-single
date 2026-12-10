@@ -2,6 +2,8 @@
 
 namespace App\Exports;
 
+use App\Support\Quantity;
+use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
 use Maatwebsite\Excel\Concerns\WithHeadings;
@@ -20,7 +22,7 @@ class FinancialReportExport implements FromCollection, ShouldAutoSize, WithHeadi
     }
 
     /**
-     * @return \Illuminate\Support\Collection
+     * @return Collection
      */
     public function collection()
     {
@@ -38,7 +40,7 @@ class FinancialReportExport implements FromCollection, ShouldAutoSize, WithHeadi
             'payments' => ['Method', 'Cashier', 'Tendered (KSh)', 'Change Given (KSh)', 'Net (KSh)', 'Date'],
             'debt_aging' => ['Customer', 'Principal (KSh)', 'Balance (KSh)', 'Due Date', 'Status', 'Days Overdue'],
             'refunds_voids' => ['Reference #', 'Staff', 'Amount (KSh)', 'Reason', 'Voided At', 'Type'],
-            default => ['Date', 'Reference #', 'Product', 'Branch', 'Qty', 'Unit Price (KSh)', 'Total (KSh)', 'Unit Cost (KSh)', 'Gross Profit (KSh)'],
+            default => ['Date', 'Reference #', 'Product', 'Qty', 'Unit Price (KSh)', 'Total (KSh)', 'Unit Cost (KSh)', 'Gross Profit (KSh)'],
         };
     }
 
@@ -51,7 +53,7 @@ class FinancialReportExport implements FromCollection, ShouldAutoSize, WithHeadi
             'performance' => [
                 $row->product_name,
                 $row->sku,
-                \App\Support\Quantity::normalize($row->total_qty_sold),
+                Quantity::normalize($row->total_qty_sold),
                 round((float) $row->total_revenue, 2),
                 round((float) $row->total_profit, 2),
                 round((float) $row->avg_margin, 2),
@@ -93,8 +95,7 @@ class FinancialReportExport implements FromCollection, ShouldAutoSize, WithHeadi
                 $row->created_at,
                 $row->reference_no,
                 $row->product_name,
-                $row->branch_name,
-                \App\Support\Quantity::normalize($row->quantity),
+                Quantity::normalize($row->quantity),
                 round((float) $row->unit_price, 2),
                 round((float) $row->total_price, 2),
                 round((float) $row->unit_cost, 2),

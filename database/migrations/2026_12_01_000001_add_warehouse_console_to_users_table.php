@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\User;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
@@ -19,7 +20,7 @@ return new class extends Migration
             ->where('roles.name', 'super-administrator')
             ->whereIn('model_has_roles.model_type', [
                 'App\\Models\\User',
-                (new App\Models\User)->getMorphClass(),
+                (new User)->getMorphClass(),
             ])
             ->pluck('model_has_roles.model_id');
 

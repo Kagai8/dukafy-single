@@ -2,16 +2,16 @@
 
 namespace Tests\Feature\Qa;
 
-use App\Models\BranchPaymentSetting;
 use App\Models\MpesaTransaction;
 use App\Models\PaymentAttempt;
+use App\Models\PaymentSetting;
 
 /**
  * QA: Daraja callback authenticity, validation and idempotency.
  */
 class MpesaCallbackTest extends QaTestCase
 {
-    private BranchPaymentSetting $setting;
+    private PaymentSetting $setting;
 
     private MpesaTransaction $transaction;
 
@@ -23,8 +23,7 @@ class MpesaCallbackTest extends QaTestCase
     {
         parent::setUp();
 
-        $this->setting = BranchPaymentSetting::create([
-            'branch_id' => $this->warehouse->id,
+        $this->setting = PaymentSetting::create([
             'method' => 'mpesa',
             'provider' => 'mpesa',
             'type' => 'till',
@@ -43,8 +42,7 @@ class MpesaCallbackTest extends QaTestCase
         ]);
 
         $this->attempt = PaymentAttempt::create([
-            'branch_id' => $this->warehouse->id,
-            'branch_payment_setting_id' => $this->setting->id,
+            'payment_setting_id' => $this->setting->id,
             'method' => 'mpesa',
             'provider' => 'mpesa',
             'amount' => 100,

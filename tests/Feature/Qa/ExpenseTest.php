@@ -9,8 +9,8 @@ use Illuminate\Support\Facades\Hash;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /**
- * QA: operating expenses — branch attribution, category management, filtering
- * and the permission gates around the money-leaving-the-business register.
+ * QA: operating expenses — category management, filtering and the permission
+ * gates around the money-leaving-the-business register.
  */
 class ExpenseTest extends QaTestCase
 {
@@ -22,7 +22,6 @@ class ExpenseTest extends QaTestCase
     protected function expense(array $attributes = []): Expense
     {
         return Expense::create(array_merge([
-            'branch_id' => $this->branch->id,
             'expense_category_id' => $this->category()->id,
             'expense_date' => now()->toDateString(),
             'payee' => 'QA Fuel Station',
@@ -32,13 +31,12 @@ class ExpenseTest extends QaTestCase
         ], $attributes));
     }
 
-    protected function branchUser(array $permissions = ['access-expenses']): User
+    protected function expenseUser(array $permissions = ['access-expenses']): User
     {
         $user = User::create([
             'name' => 'QA Accountant',
             'email' => 'qa.expenses.'.uniqid().'@example.test',
             'password' => Hash::make('password'),
-            'branch_id' => $this->branch->id,
         ]);
 
         $user->givePermissionTo($permissions);
@@ -67,26 +65,23 @@ class ExpenseTest extends QaTestCase
                 ->where('counts.filtered', 2)
                 ->where('expenses.data.0.payee', 'QA Landlord')
                 ->where('expenses.data.0.category.name', 'Rent & Premises')
-                ->where('expenses.data.0.branch.name', 'Nakuru Branch')
                 ->where('expenses.data.0.payment_method', 'bank_transfer')
                 ->where('expenses.data.1.payee', 'QA Fuel Station')
                 ->where('stats.this_month', fn ($value) => (float) $value === 2000.0)
                 ->where('stats.today', fn ($value) => (float) $value === 2000.0)
                 ->where('stats.this_month_entries', 2)
                 ->where('stats.top_category.name', 'Rent & Premises')
-                ->where('branches', fn ($value) => count($value) >= 2)
                 ->where('can.manage', true)
                 ->where('methods', Expense::METHODS)
             );
     }
 
-    public function test_expense_can_be_filtered_by_search_category_branch_and_dates(): void
+    public function test_expense_can_be_filtered_by_search_category_and_dates(): void
     {
         $this->actingAs($this->admin);
 
         $fuel = $this->expense(['payee' => 'Shell Nakuru', 'amount' => 300]);
         $this->expense([
-            'branch_id' => $this->warehouse->id,
             'expense_category_id' => $this->category('utilities')->id,
             'payee' => 'Power Company',
             'amount' => 900,
@@ -107,13 +102,6 @@ class ExpenseTest extends QaTestCase
                 ->where('expenses.data.0.payee', 'Power Company')
             );
 
-        $this->get('/expenses?branch='.$this->warehouse->id)
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->where('counts.filtered', 1)
-                ->where('expenses.data.0.branch.code', 'BR-0001')
-            );
-
         $this->get('/expenses?dateFrom='.now()->toDateString().'&dateTo='.now()->toDateString())
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
@@ -132,7 +120,6 @@ class ExpenseTest extends QaTestCase
 
         $this->post('/expenses', [
             'expense_category_id' => $this->category()->id,
-            'branch_id' => $this->branch->id,
             'expense_date' => now()->toDateString(),
             'payee' => 'QA Diesel',
             'payment_method' => 'mpesa',
@@ -150,97 +137,10 @@ class ExpenseTest extends QaTestCase
 
         $this->post('/expenses', [
             'expense_category_id' => $this->category()->id,
-            'branch_id' => $this->branch->id,
             'expense_date' => now()->addDay()->toDateString(),
             'payment_method' => 'bitcoin',
             'amount' => 0,
         ])->assertSessionHasErrors(['expense_date', 'payment_method', 'amount']);
-    }
-
-    public function test_global_user_must_choose_the_branch_an_expense_belongs_to(): void
-    {
-        $this->actingAs($this->admin)
-            ->post('/expenses', [
-                'expense_category_id' => $this->category()->id,
-                'expense_date' => now()->toDateString(),
-                'payment_method' => 'cash',
-                'amount' => 100,
-            ])
-            ->assertSessionHasErrors('branch_id');
-
-        $this->assertDatabaseCount('expenses', 0);
-    }
-
-    public function test_branch_user_is_forced_into_their_branch_and_cannot_touch_other_branches(): void
-    {
-        $this->actingAs($this->admin);
-        $warehouseExpense = $this->expense([
-            'branch_id' => $this->warehouse->id,
-            'payee' => 'Warehouse Fuel',
-        ]);
-        $branchExpense = $this->expense(['payee' => 'Branch Fuel']);
-
-        $accountant = $this->branchUser(['access-expenses', 'manage-expenses']);
-
-        $this->actingAs($accountant)
-            ->post('/expenses', [
-                'expense_category_id' => $this->category()->id,
-                'branch_id' => $this->warehouse->id,
-                'expense_date' => now()->toDateString(),
-                'payee' => 'Sneaky Warehouse Spend',
-                'payment_method' => 'cash',
-                'amount' => 50,
-            ])
-            ->assertRedirect()
-            ->assertSessionHasNoErrors();
-
-        $this->assertDatabaseHas('expenses', [
-            'payee' => 'Sneaky Warehouse Spend',
-            'branch_id' => $this->branch->id,
-            'user_id' => $accountant->id,
-        ]);
-
-        $this->actingAs($accountant)
-            ->get('/expenses')
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->where('counts.total', 2)
-                ->where('branches', [])
-                ->where('can.manage', true)
-                ->where('expenses.data', fn ($rows) => collect($rows)
-                    ->every(fn ($row) => $row['branch']['id'] === $this->branch->id))
-            );
-
-        $this->actingAs($accountant)
-            ->put('/expenses/'.$warehouseExpense->id, [
-                'expense_category_id' => $this->category()->id,
-                'expense_date' => now()->toDateString(),
-                'payment_method' => 'cash',
-                'amount' => 999,
-            ])
-            ->assertNotFound();
-
-        $this->actingAs($accountant)
-            ->delete('/expenses/'.$warehouseExpense->id)
-            ->assertNotFound();
-
-        $this->actingAs($accountant)
-            ->put('/expenses/'.$branchExpense->id, [
-                'expense_category_id' => $this->category('other')->id,
-                'expense_date' => now()->toDateString(),
-                'payee' => 'Branch Fuel Updated',
-                'payment_method' => 'card',
-                'amount' => 650,
-            ])
-            ->assertRedirect()
-            ->assertSessionHasNoErrors();
-
-        $this->assertDatabaseHas('expenses', [
-            'id' => $branchExpense->id,
-            'payee' => 'Branch Fuel Updated',
-            'payment_method' => 'card',
-            'branch_id' => $this->branch->id,
-        ]);
     }
 
     public function test_delete_soft_removes_an_expense(): void
@@ -296,31 +196,26 @@ class ExpenseTest extends QaTestCase
         ]);
     }
 
-    public function test_bulk_delete_requires_management_and_stays_in_branch(): void
+    public function test_bulk_delete_requires_management(): void
     {
-        $accountant = $this->branchUser(['access-expenses', 'manage-expenses']);
-        $viewer = $this->branchUser(['access-expenses']);
+        $accountant = $this->expenseUser(['access-expenses', 'manage-expenses']);
+        $viewer = $this->expenseUser(['access-expenses']);
 
-        $own = $this->expense(['payee' => 'Own Branch']);
-        $other = $this->expense([
-            'branch_id' => $this->warehouse->id,
-            'payee' => 'Other Branch',
-        ]);
+        $own = $this->expense(['payee' => 'Selected Expense']);
+        $untouched = $this->expense(['payee' => 'Left Alone']);
 
         $this->actingAs($viewer)
             ->post('/expenses/bulk-delete', ['ids' => [$own->id]])
             ->assertForbidden();
 
-        // The branch accountant addresses the other branch's id but only their
-        // own rows are in scope, so nothing from the warehouse is removed.
         $this->actingAs($accountant)
-            ->post('/expenses/bulk-delete', ['ids' => [$own->id, $other->id]])
+            ->post('/expenses/bulk-delete', ['ids' => [$own->id]])
             ->assertRedirect()
             ->assertSessionHas('success');
 
         $this->assertSoftDeleted('expenses', ['id' => $own->id]);
         $this->assertDatabaseHas('expenses', [
-            'id' => $other->id,
+            'id' => $untouched->id,
             'deleted_at' => null,
         ]);
     }
@@ -359,7 +254,6 @@ class ExpenseTest extends QaTestCase
 
         $this->post('/expenses', [
             'expense_category_id' => $category->id,
-            'branch_id' => $this->branch->id,
             'expense_date' => now()->toDateString(),
             'payment_method' => 'cash',
             'amount' => 250,
@@ -368,7 +262,6 @@ class ExpenseTest extends QaTestCase
         // An existing expense may keep its now-inactive category when edited.
         $this->put('/expenses/'.$existing->id, [
             'expense_category_id' => $category->id,
-            'branch_id' => $this->branch->id,
             'expense_date' => now()->toDateString(),
             'payment_method' => 'cash',
             'amount' => 275,
@@ -409,7 +302,7 @@ class ExpenseTest extends QaTestCase
 
     public function test_access_and_management_permissions_are_enforced(): void
     {
-        $viewer = $this->branchUser(['access-expenses']);
+        $viewer = $this->expenseUser(['access-expenses']);
 
         $this->actingAs($viewer)
             ->get('/expenses')
@@ -428,7 +321,7 @@ class ExpenseTest extends QaTestCase
             ->post('/expenses/categories', ['name' => 'QA Viewer Category'])
             ->assertForbidden();
 
-        $this->actingAs($this->branchUser(['manage-expenses']))
+        $this->actingAs($this->expenseUser(['manage-expenses']))
             ->get('/expenses')
             ->assertForbidden();
     }

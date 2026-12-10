@@ -3,11 +3,12 @@
 namespace App\Models;
 
 use App\Models\Concerns\LogsActivity;
-use App\Models\Scopes\BranchScope;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
+use Illuminate\Support\Carbon;
 
 /**
  * App\Models\Sale
@@ -15,7 +16,6 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
  * QA-GENERATED: generated from the live schema. Re-run the generator after a migration.
  *
  * @property int $id
- * @property int $branch_id
  * @property int $user_id
  * @property int $customer_id
  * @property string|null $source_type
@@ -24,12 +24,11 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
  * @property float $total_amount
  * @property string $payment_status
  * @property string $status
- * @property \Illuminate\Support\Carbon|null $created_at
- * @property \Illuminate\Support\Carbon|null $updated_at
- * @property-read \App\Models\Customer|null $customer
- * @property-read \App\Models\Branch|null $branch
- * @property-read \App\Models\User|null $user
- * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\SaleItem> $items
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
+ * @property-read Customer|null $customer
+ * @property-read User|null $user
+ * @property-read Collection<int, SaleItem> $items
  *
  * @method static \Illuminate\Database\Eloquent\Builder<static> newModelQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static> newQuery()
@@ -51,7 +50,6 @@ class Sale extends Model
     use LogsActivity;
 
     protected $fillable = [
-        'branch_id',
         'user_id',
         'customer_id',
         'source_id',
@@ -84,16 +82,10 @@ class Sale extends Model
             ->sum('amount');
     }
 
-    protected static function booted()
-    {
-        // Security: Filter by Branch
-        static::addGlobalScope(new BranchScope);
-    }
-
     // --- Relationships ---
 
     /**
-     * @return MorphTo<\Illuminate\Database\Eloquent\Model, $this>
+     * @return MorphTo<Model, $this>
      */
     /**
      * Link to Source (Invoice).
@@ -105,7 +97,7 @@ class Sale extends Model
     }
 
     /**
-     * @return HasMany<\App\Models\SaleItem, $this>
+     * @return HasMany<SaleItem, $this>
      */
     public function items(): HasMany
     {
@@ -113,7 +105,7 @@ class Sale extends Model
     }
 
     /**
-     * @return BelongsTo<\App\Models\Customer, $this>
+     * @return BelongsTo<Customer, $this>
      */
     public function customer(): BelongsTo
     {
@@ -121,15 +113,7 @@ class Sale extends Model
     }
 
     /**
-     * @return BelongsTo<\App\Models\Branch, $this>
-     */
-    public function branch(): BelongsTo
-    {
-        return $this->belongsTo(Branch::class);
-    }
-
-    /**
-     * @return BelongsTo<\App\Models\User, $this>
+     * @return BelongsTo<User, $this>
      */
     public function user(): BelongsTo
     {

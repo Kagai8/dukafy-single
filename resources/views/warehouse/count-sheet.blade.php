@@ -1,9 +1,9 @@
-<x-pdf-layout doc-title="Cycle Count Sheet" :doc-ref="$session->reference" :branch="$branch">
+<x-pdf-layout doc-title="Cycle Count Sheet" :doc-ref="$session->reference">
     @php
         $scopeLabel = match ($session->scope) {
             \App\Models\StockCountSession::SCOPE_ZONE => 'Zone — '.($session->location?->path() ?? 'Unknown'),
             \App\Models\StockCountSession::SCOPE_BIN => 'Bin — '.($session->location?->path() ?? 'Unknown'),
-            default => 'Whole branch product list',
+            default => 'Whole store product list',
         };
     @endphp
 
@@ -51,7 +51,7 @@
             @forelse($lines as $index => $line)
                 <tr>
                     <td>{{ $index + 1 }}</td>
-                    <td class="code-highlight">{{ $line->location?->path() ?? 'Whole branch' }}</td>
+                    <td class="code-highlight">{{ $line->location?->path() ?? 'Whole store' }}</td>
                     <td>{{ $line->product?->name ?? 'Unknown product' }}</td>
                     <td class="code-highlight">{{ $line->product?->sku ?? '—' }}</td>
                     <td></td>

@@ -10,6 +10,8 @@
 /storage/*.key
 /storage/backups
 /storage/pail
+/storage/framework/views
+/storage/logs
 /vendor
 .DS_Store
 .env

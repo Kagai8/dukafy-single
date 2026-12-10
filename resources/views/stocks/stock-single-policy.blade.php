@@ -1,4 +1,4 @@
-<x-pdf-layout doc-title="Inventory Card" :doc-ref="$stock->product->sku" :branch="$stock->branch" :show-meta="true">
+<x-pdf-layout doc-title="Inventory Card" :doc-ref="$stock->product->sku" :show-meta="true">
     <x-slot:styles>
         .big-stat { font-size: 24px; font-weight: bold; color: #2d3748; }
         .stat-label { font-size: 9px; color: #777; text-transform: uppercase; }
@@ -19,8 +19,8 @@
             <td style="font-family: monospace;">{{ $stock->product->sku }}</td>
         </tr>
         <tr>
-            <th>Location / Branch</th>
-            <td>{{ $stock->branch->name }} <span style="color:#777">({{ $stock->branch->code ?? 'N/A' }})</span></td>
+            <th>Store</th>
+            <td>{{ \App\Models\CompanySetting::active()?->name ?? '—' }}</td>
         </tr>
     </table>
 

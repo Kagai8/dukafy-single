@@ -1,7 +1,6 @@
 <x-pdf-layout
     doc-title="Purchase Order"
-    :doc-ref="$purchaseOrder->po_number"
-    :branch="$purchaseOrder->branch">
+    :doc-ref="$purchaseOrder->po_number">
     <x-slot:styles>
         /* VISUALS */
         .arrow-cell { text-align: center; font-size: 20px; color: #047857; font-weight: bold; vertical-align: middle; }
@@ -76,9 +75,9 @@
             </td>
             <td class="arrow-cell">&rarr;</td>
             <td>
-                <strong>{{ $purchaseOrder->branch->name ?? 'Unknown Branch' }}</strong><br>
+                <strong>{{ \App\Models\CompanySetting::active()?->name ?? 'Unknown Store' }}</strong><br>
                 <span class="vendor-box">
-                    {{ $purchaseOrder->branch->location ?? 'Head Office' }}<br>
+                    {{ \App\Models\CompanySetting::active()?->address ?? 'Head Office' }}<br>
                     Expected Delivery: <strong>{{ $purchaseOrder->expected_delivery_date ? $purchaseOrder->expected_delivery_date->format('d M Y') : 'TBD' }}</strong>
                 </span>
             </td>

@@ -10,6 +10,7 @@ import {
     Printer,
     RotateCcw,
     Trash2,
+    Truck,
 } from 'lucide-react';
 
 export const InvoiceTableConfig = {
@@ -42,13 +43,6 @@ export const InvoiceTableConfig = {
             label: 'Customer',
             key: 'customer_name',
             className: 'p-4 border font-medium',
-            sortable: true,
-        },
-        {
-            label: 'Branch',
-            key: 'branch_name',
-            className: 'p-4 border text-sm text-muted-foreground',
-            defaultHidden: true,
             sortable: true,
         },
 
@@ -158,6 +152,18 @@ export const InvoiceTableConfig = {
             condition: (row: any) =>
                 row.status === 'posted' && row.payment_status !== 'paid',
             tooltip: 'Record a payment.',
+        },
+
+        // 6b. DELIVER (Posted, real customer, no load yet)
+        {
+            label: 'Deliver',
+            icon: Truck,
+            permission: 'access-invoices',
+            className:
+                'flex items-center gap-1 bg-teal-700 hover:bg-teal-800 text-white text-sm font-medium px-2 py-1 rounded-lg shadow-sm transition-all duration-150 ms-1',
+            condition: (row: any) =>
+                row.status === 'posted' && !row.walk_in && !row.delivery,
+            tooltip: 'Create a delivery load for this invoice.',
         },
 
         // 7. 🟢 REFUND (Paid/Partial Only)

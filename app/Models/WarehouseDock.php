@@ -2,19 +2,16 @@
 
 namespace App\Models;
 
-use App\Models\Scopes\BranchScope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
- * A loading bay at a branch. Docks schedule vehicles; they never hold stock.
+ * A loading bay at the store. Docks schedule vehicles; they never hold stock.
  */
 class WarehouseDock extends Model
 {
     protected $fillable = [
-        'branch_id',
         'name',
         'capacity',
         'is_active',
@@ -28,22 +25,12 @@ class WarehouseDock extends Model
         'sort_order' => 'integer',
     ];
 
-    protected static function booted(): void
-    {
-        static::addGlobalScope(new BranchScope);
-    }
-
     /**
      * @param  Builder<WarehouseDock>  $query
      */
     public function scopeActive(Builder $query): void
     {
         $query->where('is_active', true);
-    }
-
-    public function branch(): BelongsTo
-    {
-        return $this->belongsTo(Branch::class);
     }
 
     public function bookings(): HasMany

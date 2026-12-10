@@ -4,6 +4,7 @@ namespace Tests\Feature\Qa;
 
 use App\Models\Invoice;
 use App\Models\Payment;
+use App\Models\PaymentToCustomer;
 use App\Models\Sale;
 
 /**
@@ -28,7 +29,7 @@ class InvoiceLifecycleTest extends QaTestCase
 
     public function test_draft_invoice_creation_does_not_touch_stock(): void
     {
-        $before = $this->qty($this->productA, $this->warehouse);
+        $before = $this->qty($this->productA);
 
         $invoice = $this->createInvoice(3);
 
@@ -36,20 +37,20 @@ class InvoiceLifecycleTest extends QaTestCase
         $this->assertSame('unpaid', $invoice->payment_status);
         $this->assertEquals(300, (float) $invoice->total_amount);
         $this->assertCount(1, $invoice->items);
-        $this->assertSame($before, $this->qty($this->productA, $this->warehouse), 'Draft must not move stock.');
+        $this->assertSame($before, $this->qty($this->productA), 'Draft must not move stock.');
     }
 
     public function test_posting_an_invoice_deducts_stock_and_marks_it_posted(): void
     {
         $invoice = $this->createInvoice(3);
-        $before = $this->qty($this->productA, $this->warehouse);
+        $before = $this->qty($this->productA);
 
         $this->actingAs($this->admin)
             ->post(route('invoices.post', $invoice))
             ->assertRedirect();
 
         $this->assertSame('posted', $invoice->fresh()->status);
-        $this->assertSame($before - 3, $this->qty($this->productA, $this->warehouse));
+        $this->assertSame($before - 3, $this->qty($this->productA));
     }
 
     public function test_posting_twice_is_rejected_without_extra_stock_movement(): void
@@ -57,18 +58,18 @@ class InvoiceLifecycleTest extends QaTestCase
         $invoice = $this->createInvoice(2);
 
         $this->actingAs($this->admin)->post(route('invoices.post', $invoice));
-        $afterFirst = $this->qty($this->productA, $this->warehouse);
+        $afterFirst = $this->qty($this->productA);
 
         $this->actingAs($this->admin)
             ->post(route('invoices.post', $invoice->fresh()))
             ->assertSessionHas('error');
 
-        $this->assertSame($afterFirst, $this->qty($this->productA, $this->warehouse), 'Double post must not double-deduct.');
+        $this->assertSame($afterFirst, $this->qty($this->productA), 'Double post must not double-deduct.');
     }
 
     public function test_posting_is_blocked_when_stock_is_insufficient(): void
     {
-        $this->stockAt($this->productB, $this->warehouse, 1);
+        $this->stockAt($this->productB, 1);
 
         $this->actingAs($this->admin)->post(route('invoices.store'), [
             'customer_id' => $this->customer->id,
@@ -86,7 +87,7 @@ class InvoiceLifecycleTest extends QaTestCase
             ->assertSessionHas('error');
 
         $this->assertSame('draft', $invoice->fresh()->status, 'Invoice must stay in draft.');
-        $this->assertSame(1, $this->qty($this->productB, $this->warehouse), 'Stock must not go negative.');
+        $this->assertSame(1, $this->qty($this->productB), 'Stock must not go negative.');
     }
 
     public function test_payment_before_posting_is_rejected(): void
@@ -159,7 +160,7 @@ class InvoiceLifecycleTest extends QaTestCase
 
         $this->assertSame('paid', $invoice->fresh()->payment_status);
 
-        $change = \App\Models\PaymentToCustomer::withoutGlobalScopes()
+        $change = PaymentToCustomer::withoutGlobalScopes()
             ->where('invoice_id', $invoice->id)
             ->where('type', 'change')
             ->first();
@@ -171,18 +172,18 @@ class InvoiceLifecycleTest extends QaTestCase
     public function test_void_restores_stock_and_cancels_the_sales_ledger(): void
     {
         $invoice = $this->createInvoice(4);
-        $before = $this->qty($this->productA, $this->warehouse);
+        $before = $this->qty($this->productA);
 
         $this->actingAs($this->admin)->post(route('invoices.post', $invoice));
 
-        $this->assertSame($before - 4, $this->qty($this->productA, $this->warehouse));
+        $this->assertSame($before - 4, $this->qty($this->productA));
 
         $this->actingAs($this->admin)
             ->post(route('invoices.void', $invoice->fresh()))
             ->assertSessionHas('success');
 
         $this->assertSame('void', $invoice->fresh()->status);
-        $this->assertSame($before, $this->qty($this->productA, $this->warehouse), 'Void must return the stock.');
+        $this->assertSame($before, $this->qty($this->productA), 'Void must return the stock.');
 
         $sale = Sale::withoutGlobalScopes()
             ->where('source_type', Invoice::class)
@@ -210,20 +211,20 @@ class InvoiceLifecycleTest extends QaTestCase
     public function test_void_is_rejected_for_a_draft_invoice(): void
     {
         $invoice = $this->createInvoice(1);
-        $before = $this->qty($this->productA, $this->warehouse);
+        $before = $this->qty($this->productA);
 
         $this->actingAs($this->admin)
             ->post(route('invoices.void', $invoice))
             ->assertSessionHas('error');
 
         $this->assertSame('draft', $invoice->fresh()->status);
-        $this->assertSame($before, $this->qty($this->productA, $this->warehouse));
+        $this->assertSame($before, $this->qty($this->productA));
     }
 
     public function test_refund_restores_stock_and_marks_sale_returned(): void
     {
         $invoice = $this->createInvoice(2);
-        $before = $this->qty($this->productA, $this->warehouse);
+        $before = $this->qty($this->productA);
 
         $this->actingAs($this->admin)->post(route('invoices.post', $invoice));
         $this->actingAs($this->admin)->post(route('invoices.payment', $invoice->fresh()), [
@@ -235,7 +236,7 @@ class InvoiceLifecycleTest extends QaTestCase
             ->assertSessionHas('success');
 
         $this->assertSame('refunded', $invoice->fresh()->status);
-        $this->assertSame($before, $this->qty($this->productA, $this->warehouse), 'Refund must return the stock.');
+        $this->assertSame($before, $this->qty($this->productA), 'Refund must return the stock.');
 
         $sale = Sale::withoutGlobalScopes()
             ->where('source_type', Invoice::class)
@@ -272,7 +273,6 @@ class InvoiceLifecycleTest extends QaTestCase
     {
         $invoice = $this->createInvoice(1);
 
-        $this->assertSame($this->warehouse->id, $invoice->branch_id);
         $this->assertSame($this->admin->id, $invoice->user_id);
     }
 }

@@ -59,7 +59,6 @@
             <tr>
                 <th width="8%">ID</th>
                 <th width="15%">Cashier</th>
-                <th width="12%">Branch</th>
                 <th width="12%">Opened</th>
                 <th width="12%">Closed</th>
                 <th width="10%" class="text-right">Opening</th>
@@ -73,7 +72,6 @@
                 <tr>
                     <td class="amount">#{{ $s->id }}</td>
                     <td>{{ $s->user->name ?? 'Unknown' }}</td>
-                    <td>{{ $s->branch->name ?? '-' }}</td>
                     <td>{{ $s->start_time->format('d M H:i') }}</td>
                     <td>{{ $s->end_time ? $s->end_time->format('d M H:i') : '-' }}</td>
                     <td class="text-right amount">{{ number_format($s->opening_cash, 2) }}</td>

@@ -41,20 +41,16 @@ interface LinkProps {
 interface Stock {
     id: number;
     product_id: number;
-    branch_id: number;
     current_stock: number;
     reorder_level: number;
     reorder_quantity: number;
     updated_at: string;
     product: { id: number; name: string; sku: string };
-    branch: { id: number; name: string; code: string };
 }
 
 interface TableStock extends Stock {
     product_name: string;
     product_sku: string;
-    branch_name: string;
-    branch_code: string;
     current_stock_label: string;
     reorder_level_label: string;
     reorder_quantity_label: string;
@@ -65,7 +61,6 @@ interface TableStock extends Stock {
 interface StockForm {
     id: number;
     name: string;
-    branch_name: string;
     current_stock: string;
     status: string;
     reorder_level: number;
@@ -87,13 +82,7 @@ interface FilterProps {
     perPage: string;
     dateFrom?: string | null;
     dateTo?: string | null;
-    branch_id?: string | null;
     stock_status?: string | null;
-}
-
-interface LookupItem {
-    id: number;
-    name: string;
 }
 
 interface StockStats {
@@ -107,18 +96,12 @@ interface IndexProps {
     filters: FilterProps;
     totalCount: number;
     filteredCount: number;
-    lookupData: {
-        branches: LookupItem[];
-        products: LookupItem[];
-        adjustmentReasons: LookupItem[];
-    };
     stats: StockStats;
 }
 
 const EMPTY_FORM: StockForm = {
     id: 0,
     name: '',
-    branch_name: '',
     current_stock: '',
     status: '',
     reorder_level: 0,
@@ -153,7 +136,6 @@ export default function Index({
     totalCount,
     filteredCount,
     stats,
-    lookupData,
 }: IndexProps) {
     const { flash } = usePage<{
         flash?: { success?: string; error?: string };
@@ -178,7 +160,6 @@ export default function Index({
         perPage: filters.perPage || '10',
         dateFrom: filters.dateFrom || null,
         dateTo: filters.dateTo || null,
-        branch_id: filters.branch_id || '',
         stock_status: filters.stock_status || '',
     });
 
@@ -190,8 +171,6 @@ export default function Index({
                 ...stock,
                 product_name: stock.product?.name ?? '—',
                 product_sku: stock.product?.sku ?? '',
-                branch_name: stock.branch?.name ?? '—',
-                branch_code: stock.branch?.code ?? '',
                 current_stock_label: formatQty(stock.current_stock),
                 reorder_level_label: formatQty(stock.reorder_level),
                 reorder_quantity_label: formatQty(stock.reorder_quantity),
@@ -206,7 +185,6 @@ export default function Index({
 
         return {
             name: selectedStock.product?.name ?? '',
-            branch_name: `${selectedStock.branch?.name ?? ''} · ${selectedStock.branch?.code ?? ''}`,
             current_stock: formatQty(selectedStock.current_stock),
             status: stockStatusOf(selectedStock),
             reorder_level: formatQty(selectedStock.reorder_level),
@@ -219,14 +197,7 @@ export default function Index({
         const merged = { ...filtersForm, ...overrides };
         const query: Record<string, string> = {};
         (
-            [
-                'search',
-                'perPage',
-                'dateFrom',
-                'dateTo',
-                'branch_id',
-                'stock_status',
-            ] as const
+            ['search', 'perPage', 'dateFrom', 'dateTo', 'stock_status'] as const
         ).forEach((key) => {
             const value = merged[key];
             if (value !== null && value !== undefined && value !== '') {
@@ -242,25 +213,11 @@ export default function Index({
             perPage: query.perPage ?? filtersForm.perPage,
             dateFrom: query.dateFrom ?? null,
             dateTo: query.dateTo ?? null,
-            branch_id: query.branch_id ?? '',
             stock_status: query.stock_status ?? '',
         });
     };
 
     const filterFields: FilterField[] = [
-        {
-            type: 'select',
-            key: 'branch_id',
-            label: 'Branch',
-            placeholder: 'All branches',
-            options: [
-                { label: 'All branches', value: '' },
-                ...lookupData.branches.map((branch) => ({
-                    label: branch.name,
-                    value: String(branch.id),
-                })),
-            ],
-        },
         {
             type: 'select',
             key: 'stock_status',
@@ -282,12 +239,10 @@ export default function Index({
     ];
 
     const activeFilterCount =
-        (filtersForm.branch_id ? 1 : 0) +
         (filtersForm.stock_status ? 1 : 0) +
         (filtersForm.dateFrom || filtersForm.dateTo ? 1 : 0);
 
     const drawerValues: FilterValues = {
-        branch_id: filtersForm.branch_id || '',
         stock_status: filtersForm.stock_status || '',
         dateFrom: filtersForm.dateFrom || '',
         dateTo: filtersForm.dateTo || '',
@@ -325,7 +280,6 @@ export default function Index({
         setData({
             id: stock.id,
             name: stock.product?.name ?? '',
-            branch_name: `${stock.branch?.name ?? ''} · ${stock.branch?.code ?? ''}`,
             current_stock: formatQty(stock.current_stock),
             status: stockStatusOf(stock),
             reorder_level: Number(stock.reorder_level) || 0,
@@ -392,7 +346,6 @@ export default function Index({
             perPage: next.perPage,
             dateFrom: next.dateFrom || '',
             dateTo: next.dateTo || '',
-            branch_id: next.branch_id || '',
             stock_status: next.stock_status || '',
         });
         router.get(route('stocks.index'), buildQuery(values), {
@@ -437,10 +390,8 @@ export default function Index({
             case 'Restock':
                 setRestockTarget({
                     product_id: row.product_id,
-                    branch_id: row.branch_id,
                     name: row.product.name,
                     sku: row.product.sku,
-                    branch_name: row.branch.name,
                     current_stock: row.current_stock,
                     reorder_level: row.reorder_level,
                     reorder_quantity: row.reorder_quantity,
@@ -469,7 +420,7 @@ export default function Index({
                 <PageHeader
                     title="Inventory levels"
                     count={totalCount}
-                    description="Stock on hand per product and branch, valued at buying price. Watch low and out-of-stock lines before they cost you a sale."
+                    description="Stock on hand per product, valued at buying price. Watch low and out-of-stock lines before they cost you a sale."
                 />
 
                 <StatStrip columns={3}>
@@ -510,7 +461,7 @@ export default function Index({
                 <ModuleToolbar
                     search={filtersForm.search}
                     onSearchChange={handleSearchChange}
-                    searchPlaceholder="Search inventory by product, SKU or branch…"
+                    searchPlaceholder="Search inventory by product or SKU…"
                     onClear={handleReset}
                     activeFilterCount={activeFilterCount}
                     onOpenFilters={() => setFilterDrawerOpen(true)}
@@ -588,7 +539,7 @@ export default function Index({
                 open={filterDrawerOpen}
                 onOpenChange={setFilterDrawerOpen}
                 title="Filter inventory"
-                description="Narrow stock lines by branch, stock level or when they were last updated."
+                description="Narrow stock lines by stock level or when they were last updated."
                 fields={filterFields}
                 value={drawerValues}
                 onApply={handleApplyFilters}
@@ -628,7 +579,7 @@ export default function Index({
                 identityIcon={Warehouse}
                 identityMeta={
                     selectedStock
-                        ? `${selectedStock.branch?.name ?? ''} · ${selectedStock.branch?.code ?? ''}`
+                        ? (selectedStock.product?.sku ?? undefined)
                         : undefined
                 }
                 identityCaption={

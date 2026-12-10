@@ -2,7 +2,6 @@
 
 namespace Tests\Feature\Qa;
 
-use App\Models\Branch;
 use App\Models\StockCountSession;
 use App\Models\User;
 use App\Models\WarehouseLocation;
@@ -15,49 +14,38 @@ use Inertia\Testing\AssertableInertia as Assert;
  */
 class CycleCountSheetTest extends QaTestCase
 {
-    protected function pack(Branch $branch, string $pack = 'advanced'): Branch
-    {
-        $branch->update([
-            'warehouse_pack' => $pack,
-            'warehouse_features' => Branch::warehousePackFeatures($pack),
-        ]);
-
-        return $branch->fresh();
-    }
-
-    protected function zone(Branch $branch, string $code = 'A'): WarehouseLocation
+    protected function zone(string $code = 'A'): WarehouseLocation
     {
         return WarehouseLocation::create([
-            'branch_id' => $branch->id,
             'kind' => WarehouseLocation::KIND_ZONE,
             'code' => $code,
+            'name' => $code,
         ]);
     }
 
-    protected function rack(Branch $branch, WarehouseLocation $zone, string $code = 'R1'): WarehouseLocation
+    protected function rack(WarehouseLocation $zone, string $code = 'R1'): WarehouseLocation
     {
         return WarehouseLocation::create([
-            'branch_id' => $branch->id,
             'parent_id' => $zone->id,
             'kind' => WarehouseLocation::KIND_RACK,
             'code' => $code,
+            'name' => $code,
         ]);
     }
 
-    protected function bin(Branch $branch, ?WarehouseLocation $parent, string $code = 'B-01'): WarehouseLocation
+    protected function bin(?WarehouseLocation $parent, string $code = 'B-01'): WarehouseLocation
     {
         return WarehouseLocation::create([
-            'branch_id' => $branch->id,
             'parent_id' => $parent?->id,
             'kind' => WarehouseLocation::KIND_BIN,
             'code' => $code,
+            'name' => $code,
         ]);
     }
 
-    protected function open(Branch $branch, string $scope, ?int $locationId = null)
+    protected function open(string $scope, ?int $locationId = null)
     {
         return $this->actingAs($this->admin)->post('/warehousing/counts', [
-            'branch_id' => $branch->id,
             'scope' => $scope,
             'warehouse_location_id' => $locationId,
         ]);
@@ -65,11 +53,8 @@ class CycleCountSheetTest extends QaTestCase
 
     public function test_product_scope_snapshots_every_stocked_line_blind(): void
     {
-        $this->pack($this->warehouse);
-
-        $this->open($this->warehouse, StockCountSession::SCOPE_PRODUCT)
+        $this->open(StockCountSession::SCOPE_PRODUCT)
             ->assertRedirect(route('warehousing.index', [
-                'branch' => $this->warehouse->id,
                 'tab' => 'counts',
             ]));
 
@@ -90,27 +75,24 @@ class CycleCountSheetTest extends QaTestCase
 
     public function test_zone_scope_collects_floor_and_rack_bins_under_the_zone(): void
     {
-        $this->pack($this->warehouse);
-        $zone = $this->zone($this->warehouse);
-        $rack = $this->rack($this->warehouse, $zone);
-        $rackBin = $this->bin($this->warehouse, $rack, 'B-01');
-        $floorBin = $this->bin($this->warehouse, $zone, 'F-01');
+        $zone = $this->zone();
+        $rack = $this->rack($zone);
+        $rackBin = $this->bin($rack, 'B-01');
+        $floorBin = $this->bin($zone, 'F-01');
 
         $this->actingAs($this->admin)->post('/warehousing/putaway', [
-            'branch_id' => $this->warehouse->id,
             'warehouse_location_id' => $rackBin->id,
             'product_id' => $this->productA->id,
             'quantity' => 40,
         ])->assertRedirect();
 
         $this->actingAs($this->admin)->post('/warehousing/putaway', [
-            'branch_id' => $this->warehouse->id,
             'warehouse_location_id' => $floorBin->id,
             'product_id' => $this->productB->id,
             'quantity' => 15,
         ])->assertRedirect();
 
-        $this->open($this->warehouse, StockCountSession::SCOPE_ZONE, $zone->id)
+        $this->open(StockCountSession::SCOPE_ZONE, $zone->id)
             ->assertRedirect();
 
         $session = StockCountSession::withoutGlobalScopes()->firstOrFail();
@@ -128,10 +110,9 @@ class CycleCountSheetTest extends QaTestCase
 
     public function test_an_empty_scope_is_rejected(): void
     {
-        $this->pack($this->warehouse);
-        $emptyBin = $this->bin($this->warehouse, $this->zone($this->warehouse));
+        $emptyBin = $this->bin($this->zone());
 
-        $this->open($this->warehouse, StockCountSession::SCOPE_BIN, $emptyBin->id)
+        $this->open(StockCountSession::SCOPE_BIN, $emptyBin->id)
             ->assertSessionHasErrors('scope');
 
         $this->assertSame(0, StockCountSession::withoutGlobalScopes()->count());
@@ -139,25 +120,15 @@ class CycleCountSheetTest extends QaTestCase
 
     public function test_bin_scope_rejects_a_zone_reference(): void
     {
-        $this->pack($this->warehouse);
-        $zone = $this->zone($this->warehouse);
+        $zone = $this->zone();
 
-        $this->open($this->warehouse, StockCountSession::SCOPE_BIN, $zone->id)
+        $this->open(StockCountSession::SCOPE_BIN, $zone->id)
             ->assertSessionHasErrors('warehouse_location_id');
-    }
-
-    public function test_standard_pack_branches_cannot_count(): void
-    {
-        $this->pack($this->warehouse, 'standard');
-
-        $this->open($this->warehouse, StockCountSession::SCOPE_PRODUCT)
-            ->assertForbidden();
     }
 
     public function test_the_sheet_streams_as_a_pdf(): void
     {
-        $this->pack($this->warehouse);
-        $this->open($this->warehouse, StockCountSession::SCOPE_PRODUCT);
+        $this->open(StockCountSession::SCOPE_PRODUCT);
 
         $session = StockCountSession::withoutGlobalScopes()->firstOrFail();
 
@@ -170,8 +141,7 @@ class CycleCountSheetTest extends QaTestCase
 
     public function test_only_open_counts_can_be_cancelled(): void
     {
-        $this->pack($this->warehouse);
-        $this->open($this->warehouse, StockCountSession::SCOPE_PRODUCT);
+        $this->open(StockCountSession::SCOPE_PRODUCT);
 
         $session = StockCountSession::withoutGlobalScopes()->firstOrFail();
 
@@ -191,13 +161,12 @@ class CycleCountSheetTest extends QaTestCase
 
     public function test_the_counts_tab_lists_sheets_and_needs_its_permission(): void
     {
-        $this->pack($this->warehouse);
-        $zone = $this->zone($this->warehouse);
+        $zone = $this->zone();
 
-        $this->open($this->warehouse, StockCountSession::SCOPE_PRODUCT);
+        $this->open(StockCountSession::SCOPE_PRODUCT);
 
         $this->actingAs($this->admin)
-            ->get('/warehousing?tab=counts&branch='.$this->warehouse->id)
+            ->get('/warehousing?tab=counts')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('tab', 'counts')
@@ -216,12 +185,11 @@ class CycleCountSheetTest extends QaTestCase
             'name' => 'QA Board Clerk',
             'email' => 'qa.board.clerk@example.test',
             'password' => Hash::make('password'),
-            'branch_id' => $this->warehouse->id,
         ]);
         $clerk->givePermissionTo('access-warehousing');
 
         $this->actingAs($clerk)
-            ->get('/warehousing?tab=counts&branch='.$this->warehouse->id)
+            ->get('/warehousing?tab=counts')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('tab', 'overview')
@@ -231,7 +199,6 @@ class CycleCountSheetTest extends QaTestCase
 
         $this->actingAs($clerk)
             ->post('/warehousing/counts', [
-                'branch_id' => $this->warehouse->id,
                 'scope' => 'product',
             ])
             ->assertForbidden();

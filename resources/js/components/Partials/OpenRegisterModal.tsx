@@ -1,7 +1,7 @@
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Link, useForm } from '@inertiajs/react';
-import { ArrowLeft, Store as BranchIcon, Loader2 } from 'lucide-react';
+import { ArrowLeft, Loader2, Store as StoreIcon } from 'lucide-react';
 import React from 'react';
 import { route } from 'ziggy-js';
 
@@ -22,7 +22,7 @@ export default function OpenRegisterModal({ show }: { show: boolean }) {
             <div className="w-full max-w-[420px] overflow-hidden rounded-xl border border-border bg-card shadow-2xl duration-200 animate-in zoom-in-95">
                 <div className="border-b border-border px-6 py-6 text-center">
                     <span className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
-                        <BranchIcon size={22} />
+                        <StoreIcon size={22} />
                     </span>
                     <h2 className="text-[19px] font-semibold tracking-tight">
                         Open register

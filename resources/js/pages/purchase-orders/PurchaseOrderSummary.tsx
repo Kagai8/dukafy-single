@@ -22,7 +22,6 @@ export interface PurchaseOrderProfile {
     po_number: string;
     status: string;
     supplier_name: string;
-    branch_name: string;
     order_date: string;
     expected_date: string;
     total_amount: number;
@@ -69,11 +68,7 @@ export function PurchaseOrderSummary({ po }: { po: PurchaseOrderProfile }) {
                 <div className="flex items-center justify-center text-muted-foreground">
                     <ArrowRightLeft size={16} />
                 </div>
-                <Card
-                    icon={Building2}
-                    label="Destination"
-                    value={po.branch_name}
-                />
+                <Card icon={Building2} label="Destination" value="This store" />
             </div>
 
             <div className="grid gap-2 sm:grid-cols-3">

@@ -4,16 +4,20 @@ namespace App\Http\Controllers;
 
 use App\Models\Permission; // Our custom Role model (which extends SpatieRole)
 use App\Models\Role;
+use App\Models\User;
 use Barryvdh\DomPDF\Facade\Pdf;
-use Carbon\Carbon;
-use Illuminate\Http\Request; // Use base Request for filtering
+use Carbon\Carbon; // Use base Request for filtering
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
-use Illuminate\Validation\Rule;
 // Exports
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
+use Maatwebsite\Excel\Concerns\FromCollection;
+use Maatwebsite\Excel\Concerns\ShouldAutoSize;
+use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Facades\Excel;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
@@ -49,10 +53,10 @@ class RoleController extends Controller
             $query->where('is_active', false);
         }
 
-        if ($access === 'all_branches') {
-            $query->where('all_branch_access', true);
+        if ($access === 'full_store') {
+            $query->where('full_store_access', true);
         } elseif ($access === 'scoped') {
-            $query->where('all_branch_access', false);
+            $query->where('full_store_access', false);
         }
 
         if ($search) {
@@ -79,8 +83,8 @@ class RoleController extends Controller
         $stats = [
             'total' => $totalCount,
             'active' => Role::where('is_active', true)->count(),
-            'all_branches' => Role::where('all_branch_access', true)->count(),
-            'assigned_users' => \App\Models\User::count(),
+            'full_store' => Role::where('full_store_access', true)->count(),
+            'assigned_users' => User::count(),
         ];
 
         // Permissions grouped by module for the modal form
@@ -98,7 +102,7 @@ class RoleController extends Controller
                 'permissions_ids' => $role->permissions->pluck('name')->toArray(), // Use name/slug for Spatie
                 // 🟢 NEW: Add user count for 'Cannot delete' check
                 'user_count' => $role->users()->count(),
-                'all_branch_access' => (bool) $role->all_branch_access,
+                'full_store_access' => (bool) $role->full_store_access,
                 'is_active' => (bool) $role->is_active,
             ];
         };
@@ -167,7 +171,7 @@ class RoleController extends Controller
             'description' => 'nullable|string',
             'permissions' => 'nullable|array',
             'is_active' => 'required|boolean',
-            'all_branch_access' => 'nullable|boolean',
+            'full_store_access' => 'nullable|boolean',
         ]);
 
         DB::beginTransaction();
@@ -178,7 +182,7 @@ class RoleController extends Controller
                 'description' => $validated['description'] ?? null,
                 'guard_name' => 'web',
                 'is_active' => $validated['is_active'],
-                'all_branch_access' => $validated['all_branch_access'] ?? false,
+                'full_store_access' => $validated['full_store_access'] ?? false,
             ]);
 
             // 🔍 LOG 2: Check what we are about to sync
@@ -242,15 +246,15 @@ class RoleController extends Controller
             'description' => 'nullable|string',
             'permissions' => 'nullable|array',
             'is_active' => 'required|boolean',
-            'all_branch_access' => 'nullable|boolean',
+            'full_store_access' => 'nullable|boolean',
         ]);
 
         // Security Check
         if ($role->name === 'super-administrator') {
-            if (! ($validated['all_branch_access'] ?? false)) {
+            if (! ($validated['full_store_access'] ?? false)) {
                 Log::warning('ROLE UPDATE: Blocked attempt to revoke super-admin access.');
 
-                return redirect()->back()->with('error', 'The Super Administrator role must retain All Branch Access.');
+                return redirect()->back()->with('error', 'The Super Administrator role must retain Full Store Access.');
             }
             if (! $validated['is_active']) {
                 return redirect()->back()->with('error', 'The Super Administrator role must stay active.');
@@ -265,7 +269,7 @@ class RoleController extends Controller
             }
             $role->description = $validated['description'] ?? null;
             $role->is_active = $validated['is_active'];
-            $role->all_branch_access = $validated['all_branch_access'] ?? false;
+            $role->full_store_access = $validated['full_store_access'] ?? false;
             $role->save();
 
             // 🔍 LOG 2: Check what we are about to sync
@@ -386,7 +390,7 @@ class RoleController extends Controller
     public function exportSingleExcel(Role $role)
     {
         return Excel::download(
-            new class($role) implements \Maatwebsite\Excel\Concerns\FromCollection, \Maatwebsite\Excel\Concerns\ShouldAutoSize, \Maatwebsite\Excel\Concerns\WithHeadings
+            new class($role) implements FromCollection, ShouldAutoSize, WithHeadings
             {
                 protected $role;
 
@@ -402,7 +406,7 @@ class RoleController extends Controller
                         'Name' => $this->role->name,
                         'Label' => $this->role->label,
                         'Description' => $this->role->description,
-                        'All Branch Access' => $this->role->all_branch_access ? 'Yes' : 'No',
+                        'Full Store Access' => $this->role->full_store_access ? 'Yes' : 'No',
                         'Is Active' => $this->role->is_active ? 'Yes' : 'No',
                         'Created Date' => optional($this->role->created_at)->format('d M Y'),
                     ]]);
@@ -410,7 +414,7 @@ class RoleController extends Controller
 
                 public function headings(): array
                 {
-                    return ['ID', 'Name', 'Label', 'Description', 'All Branch Access', 'Is Active', 'Created Date'];
+                    return ['ID', 'Name', 'Label', 'Description', 'Full Store Access', 'Is Active', 'Created Date'];
                 }
             },
             "role_{$role->id}.xlsx"
@@ -442,7 +446,7 @@ class RoleController extends Controller
         }
 
         return Excel::download(
-            new class($roles) implements \Maatwebsite\Excel\Concerns\FromCollection, \Maatwebsite\Excel\Concerns\WithHeadings
+            new class($roles) implements FromCollection, WithHeadings
             {
                 protected $roles;
 

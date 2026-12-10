@@ -2,10 +2,10 @@
 
 namespace Tests\Feature\Qa;
 
-use App\Models\BranchPaymentSetting;
 use App\Models\CardTransaction;
 use App\Models\Payment;
 use App\Models\PaymentAttempt;
+use App\Models\PaymentSetting;
 use App\Models\PosSale;
 use App\Support\PesapalGateway;
 use Illuminate\Support\Facades\Cache;
@@ -24,10 +24,9 @@ class PesapalCardTest extends QaTestCase
         Cache::flush();
     }
 
-    private function pesapalSetting(array $overrides = []): BranchPaymentSetting
+    private function pesapalSetting(array $overrides = []): PaymentSetting
     {
-        return BranchPaymentSetting::create(array_merge([
-            'branch_id' => $this->admin->branch_id,
+        return PaymentSetting::create(array_merge([
             'method' => 'card',
             'provider' => 'pesapal',
             'environment' => 'sandbox',
@@ -57,14 +56,13 @@ class PesapalCardTest extends QaTestCase
     }
 
     private function attempt(
-        ?BranchPaymentSetting $setting = null,
+        ?PaymentSetting $setting = null,
         string $reference = 'CARD-QA1',
         float $amount = 150,
         string $tracking = 'TRACK-QA-1',
     ): PaymentAttempt {
         return PaymentAttempt::create([
-            'branch_id' => $this->admin->branch_id,
-            'branch_payment_setting_id' => $setting?->id,
+            'payment_setting_id' => $setting?->id,
             'method' => 'card',
             'provider' => 'pesapal',
             'amount' => $amount,
@@ -94,7 +92,7 @@ class PesapalCardTest extends QaTestCase
         $this->assertSame('pesapal', $attempt->provider);
         $this->assertEquals(150, $attempt->amount);
         $this->assertSame($reference, $attempt->reference);
-        $this->assertSame($this->admin->branch_id, $attempt->branch_id);
+        $this->assertSame($setting->id, (int) $attempt->payment_setting_id);
 
         Http::assertSent(function ($request) use ($setting) {
             if (! str_contains($request->url(), '/api/URLSetup/RegisterIPN')) {
@@ -127,7 +125,7 @@ class PesapalCardTest extends QaTestCase
             ->assertStatus(400)
             ->assertJsonPath(
                 'error',
-                'Card payments are not enabled for this branch. Turn on the card setting in Payment Settings.',
+                'Card payments are not enabled. Turn on the card setting in Payment Settings.',
             );
 
         Http::assertNothingSent();
@@ -197,43 +195,19 @@ class PesapalCardTest extends QaTestCase
         $this->assertStringContainsString('KES 150.00', $attempt->fresh()->result_desc);
     }
 
-    public function test_status_ignores_attempts_from_another_branch(): void
-    {
-        $attempt = $this->attempt();
-
-        $outsider = \App\Models\User::create([
-            'name' => 'QA Card Outsider',
-            'email' => 'qa.card.outsider@example.test',
-            'password' => bcrypt('password'),
-            'branch_id' => $this->branch->id,
-        ]);
-
-        Http::fake();
-
-        $this->actingAs($outsider)
-            ->getJson(route('card.status', $attempt->id))
-            ->assertOk()
-            ->assertJsonPath('status', 'pending');
-
-        Http::assertNothingSent();
-        $this->assertSame('pending', $attempt->fresh()->status);
-    }
-
-    public function test_claim_settles_one_order_once_and_only_in_its_branch(): void
+    public function test_claim_settles_one_order_once(): void
     {
         $attempt = $this->attempt();
         $attempt->update(['status' => 'completed']);
 
-        $this->assertNull(
-            PesapalGateway::claim((int) $this->branch->id, 'CARD-QA1', 150),
-            'A confirmed card order must not settle a payment in another branch.',
-        );
+        $claimed = PesapalGateway::claim('CARD-QA1', 150);
 
-        $this->assertNotNull(PesapalGateway::claim((int) $this->admin->branch_id, 'CARD-QA1', 150));
+        $this->assertNotNull($claimed);
+        $this->assertSame($attempt->id, $claimed->id);
         $this->assertNotNull($attempt->fresh()->claimed_at);
 
         $this->assertNull(
-            PesapalGateway::claim((int) $this->admin->branch_id, 'CARD-QA1', 150),
+            PesapalGateway::claim('CARD-QA1', 150),
             'A repeated claim must not settle the same order twice.',
         );
     }
@@ -243,7 +217,7 @@ class PesapalCardTest extends QaTestCase
         $attempt = $this->attempt();
         $attempt->update(['status' => 'completed']);
 
-        $this->assertNull(PesapalGateway::claim((int) $this->admin->branch_id, 'CARD-QA1', 100));
+        $this->assertNull(PesapalGateway::claim('CARD-QA1', 100));
         $this->assertNull($attempt->fresh()->claimed_at);
     }
 
@@ -252,23 +226,11 @@ class PesapalCardTest extends QaTestCase
         $owner = $this->pesapalSetting();
         $attempt = $this->attempt($owner);
 
-        $stranger = $this->pesapalSetting([
-            'branch_id' => $this->branch->id,
-            'credentials' => ['consumer_key' => 'other-key', 'consumer_secret' => 'other-secret'],
-        ]);
-
         $this->fakePesapal([
             'status_code' => 1,
             'payment_status_description' => 'Completed',
             'amount' => 150,
         ]);
-
-        $this->postJson('/card/pesapal/ipn/'.$stranger->webhook_token, [
-            'orderTrackingId' => 'TRACK-QA-1',
-            'orderNotificationType' => 'IPNCHANGE',
-        ])->assertOk();
-
-        $this->assertSame('pending', $attempt->fresh()->status, 'A foreign IPN must not settle the payment.');
 
         $response = $this->postJson('/card/pesapal/ipn/'.$owner->webhook_token, [
             'orderTrackingId' => 'TRACK-QA-1',
@@ -329,7 +291,7 @@ class PesapalCardTest extends QaTestCase
             ])
             ->assertRedirect();
 
-        $setting = BranchPaymentSetting::where('method', 'card')->firstOrFail();
+        $setting = PaymentSetting::where('method', 'card')->firstOrFail();
         $this->assertSame('pesapal', $setting->provider);
         $this->assertSame('qa-key', $setting->getCredential('consumer_key'));
         $this->assertSame('qa-secret', $setting->getCredential('consumer_secret'));
@@ -363,7 +325,7 @@ class PesapalCardTest extends QaTestCase
             ])
             ->assertRedirect();
 
-        $setting = BranchPaymentSetting::where('method', 'card')->firstOrFail();
+        $setting = PaymentSetting::where('method', 'card')->firstOrFail();
         $this->assertSame('card', $setting->provider);
         $this->assertSame('simulated', $setting->configValue('auth_mode'));
         $this->assertSame([], $setting->credentials);

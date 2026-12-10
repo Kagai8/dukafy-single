@@ -1,4 +1,4 @@
-<x-pdf-layout doc-title="Debtors List" :doc-ref="'DBT-' . now()->timestamp" :branch="$branch">
+<x-pdf-layout doc-title="Debtors List" :doc-ref="'DBT-' . now()->timestamp">
     <x-slot:styles>
         /* STAT CARDS */
         .stats-table { width: 100%; margin-bottom: 20px; }
@@ -53,7 +53,6 @@
             <tr>
                 <th width="5%">#</th>
                 <th width="25%">Customer Name</th>
-                <th width="15%">Branch</th>
                 <th width="10%">Phone</th>
                 <th width="15%" class="text-right">Credit Limit</th>
                 <th width="15%" class="text-right">Total Debt</th>
@@ -66,7 +65,6 @@
             <tr>
                 <td>{{ $loop->iteration }}</td>
                 <td class="customer-cell">{{ $c->name }}</td>
-                <td>{{ $c->branch->name ?? 'Global' }}</td>
                 <td>{{ $c->phone ?? $c->number ?? '-' }}</td>
                 <td class="text-right amount">{{ number_format($c->credit_limit, 2) }}</td>
                 <td class="text-right amount debt-value">{{ number_format($c->debts_sum_balance, 2) }}</td>
@@ -84,7 +82,7 @@
         </tbody>
         <tfoot>
             <tr class="total-row">
-                <td colspan="5" align="right" style="padding-right: 10px;">TOTAL OUTSTANDING:</td>
+                <td colspan="4" align="right" style="padding-right: 10px;">TOTAL OUTSTANDING:</td>
                 <td class="text-right amount total-cell">
                     {{ number_format($stats['total_outstanding'], 2) }}
                 </td>

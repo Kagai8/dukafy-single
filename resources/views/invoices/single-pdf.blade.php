@@ -1,7 +1,6 @@
 <x-pdf-layout
     doc-title="Tax Invoice"
     :doc-ref="$invoice->invoice_number"
-    :branch="$invoice->branch"
     footer-note="Thank you for your business!">
     <x-slot:styles>
         /* BADGES */

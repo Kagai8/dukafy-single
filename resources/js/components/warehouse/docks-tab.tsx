@@ -124,8 +124,6 @@ const shiftDay = (date: string, days: number) => {
 };
 
 export function DocksTab({
-    branchId,
-    branchName,
     sub,
     date,
     docks,
@@ -136,8 +134,6 @@ export function DocksTab({
     attachOptions,
     can,
 }: {
-    branchId: number;
-    branchName: string;
     sub: 'board' | 'history';
     date: string;
     docks: DockRow[];
@@ -193,7 +189,7 @@ export function DocksTab({
 
         router.get(
             '/warehousing',
-            { branch: branchId, tab: 'docks', sub: next },
+            { tab: 'docks', sub: next },
             { preserveScroll: true, preserveState: true },
         );
     };
@@ -201,7 +197,7 @@ export function DocksTab({
     const goDate = (next: string) =>
         router.get(
             '/warehousing',
-            { branch: branchId, tab: 'docks', sub: 'board', dock_date: next },
+            { tab: 'docks', sub: 'board', dock_date: next },
             { preserveScroll: true, preserveState: true },
         );
 
@@ -239,7 +235,6 @@ export function DocksTab({
         router.post(
             '/warehousing/docks/bookings',
             {
-                branch_id: branchId,
                 warehouse_dock_id: Number(dockId),
                 direction,
                 starts_at: `${bookingDate} ${starts}`,
@@ -265,7 +260,6 @@ export function DocksTab({
     const submitDock = () => {
         setDockSaving(true);
         const payload = {
-            branch_id: branchId,
             name: dockName.trim(),
             capacity: Number(dockCapacity || 1),
             is_active: dockActive,
@@ -442,7 +436,7 @@ export function DocksTab({
             </div>
 
             {sub === 'history' ? (
-                <DockHistoryView branchName={branchName} history={history} />
+                <DockHistoryView history={history} />
             ) : (
                 <>
                     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -474,7 +468,7 @@ export function DocksTab({
                             <div>
                                 <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
                                     <Truck className="h-4 w-4 text-primary" />
-                                    Docks at {branchName}
+                                    Docks
                                 </h2>
                                 <p className="mt-0.5 text-[11.5px] text-muted-foreground">
                                     Bays and their load for the day — bookings
@@ -524,7 +518,7 @@ export function DocksTab({
                                     No docks yet
                                 </p>
                                 <p className="max-w-[340px] text-[11.5px] text-muted-foreground">
-                                    Add each loading bay at this branch — one
+                                    Add each loading bay at this store — one
                                     card per bay — so vehicles can reserve it
                                     for a delivery or a dispatch.
                                 </p>
@@ -1190,13 +1184,7 @@ export function DocksTab({
     );
 }
 
-function DockHistoryView({
-    branchName,
-    history,
-}: {
-    branchName: string;
-    history: DockHistory | null;
-}) {
+function DockHistoryView({ history }: { history: DockHistory | null }) {
     const rows = history?.rows ?? [];
     const counts = history?.counts ?? { all: 0, completed: 0, cancelled: 0 };
 
@@ -1230,7 +1218,7 @@ function DockHistoryView({
                 <div className="border-b border-border px-4 py-3.5">
                     <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
                         <ScrollText className="h-4 w-4 text-primary" />
-                        Booking history at {branchName}
+                        Booking history
                     </h2>
                     <p className="mt-0.5 text-[11.5px] text-muted-foreground">
                         Completed and cancelled visits, newest close first — the

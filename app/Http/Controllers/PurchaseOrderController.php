@@ -4,7 +4,6 @@ namespace App\Http\Controllers;
 
 use App\Mail\PurchaseOrderMail;
 use App\Models\AdjustmentReason;
-use App\Models\Branch;
 use App\Models\CompanySetting;
 use App\Models\DockBooking;
 use App\Models\Product;
@@ -17,7 +16,6 @@ use App\Models\WarehouseLocation;
 use App\Support\ExpenseLedger;
 use App\Support\Quantity;
 use App\Support\StockLedger;
-use App\Support\WarehouseScope;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -29,6 +27,9 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
+use Maatwebsite\Excel\Concerns\FromCollection;
+use Maatwebsite\Excel\Concerns\ShouldAutoSize;
+use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Facades\Excel;
 
 class PurchaseOrderController extends Controller
@@ -38,14 +39,6 @@ class PurchaseOrderController extends Controller
      */
     public function index(Request $request)
     {
-        // Pack branches keep the purchase-order register on the Warehousing
-        // board (Inbound); the standalone list only serves unpacked branches.
-        // Approvers keep the register so they can clear the shop approval queue.
-        if (WarehouseScope::replacesTransferScreens($request->user())
-            && ! $request->user()->can('approve-purchase-orders')) {
-            return redirect('/warehousing?tab=inbound');
-        }
-
         $search = $request->input('search');
         $perPage = (int) ($request->input('perPage', 10));
         $dateFrom = $request->input('dateFrom');
@@ -67,7 +60,6 @@ class PurchaseOrderController extends Controller
 
         $query = PurchaseOrder::with([
             'supplier:id,name,email',
-            'branch:id,name,type',
             'user:id,name',
             'items.product',
             'approvedBy:id,name',
@@ -83,7 +75,6 @@ class PurchaseOrderController extends Controller
                 $q->where('po_number', 'ilike', "%{$search}%")
                     ->orWhere('status', 'ilike', "%{$search}%")
                     ->orWhereHas('supplier', fn ($sq) => $sq->where('name', 'ilike', "%{$search}%"))
-                    ->orWhereHas('branch', fn ($sq) => $sq->where('name', 'ilike', "%{$search}%"))
                     ->orWhereHas('user', fn ($sq) => $sq->where('name', 'ilike', "%{$search}%"));
             });
         }
@@ -113,7 +104,6 @@ class PurchaseOrderController extends Controller
         ];
 
         $suppliers = Supplier::select('id', 'name')->orderBy('name')->get();
-        $branches = Branch::query()->canReceiveDeliveries()->where('is_active', true)->select('id', 'name')->orderBy('name')->get();
         $products = Product::select('id', 'name', 'sku', 'buying_price')
             ->where('is_purchasable', true)
             ->orderBy('name')
@@ -127,8 +117,6 @@ class PurchaseOrderController extends Controller
                 'id' => $po->id,
                 'po_number' => $po->po_number,
                 'supplier_name' => $po->supplier->name ?? 'Unknown',
-                'branch_name' => $po->branch->name ?? 'N/A',
-                'branch_id' => $po->branch_id,
                 'status' => $po->status,
                 'total_amount' => (float) $po->total_amount,
                 'delivery_cost' => $po->delivery_cost === null ? null : (float) $po->delivery_cost,
@@ -185,7 +173,7 @@ class PurchaseOrderController extends Controller
             'filteredCount' => $filteredCount,
             'stats' => $stats,
             'canApprove' => $request->user()->can('approve-purchase-orders'),
-            'lookupData' => compact('suppliers', 'branches', 'products'),
+            'lookupData' => compact('suppliers', 'products'),
         ]);
     }
 
@@ -197,17 +185,14 @@ class PurchaseOrderController extends Controller
         $suppliers = Supplier::select('id', 'name', 'contact_person', 'phone', 'email', 'address')
             ->orderBy('name')
             ->get();
-        $branches = Branch::query()->canReceiveDeliveries()->where('is_active', true)->select('id', 'name', 'type')->orderBy('name')->get();
         $products = Product::select('id', 'name', 'sku', 'buying_price')
             ->where('is_purchasable', true)
             ->orderBy('name')
             ->get();
 
         return Inertia::render('purchase-orders/create', [
-            'lookupData' => compact('suppliers', 'branches', 'products'),
+            'lookupData' => compact('suppliers', 'products'),
             'defaults' => [
-                'branch_id' => $branches->firstWhere('id', Auth::user()->branch_id)?->id
-                    ?? $branches->first()?->id,
                 'order_date' => now()->format('Y-m-d'),
             ],
         ]);
@@ -218,14 +203,6 @@ class PurchaseOrderController extends Controller
         try {
             $validated = $request->validate([
                 'supplier_id' => 'required|exists:suppliers,id',
-                'branch_id' => [
-                    'required',
-                    Rule::exists('branches', 'id')->where(
-                        fn ($q) => $q->where('receives_supplier_deliveries', true)
-                            ->where('is_active', true)
-                            ->whereNull('deleted_at')
-                    ),
-                ],
                 'order_date' => 'required|date',
                 'expected_delivery_date' => 'nullable|date|after_or_equal:order_date',
                 'notes' => 'nullable|string',
@@ -238,7 +215,7 @@ class PurchaseOrderController extends Controller
                 'items.*.quantity' => 'required|numeric|min:0.001',
                 'items.*.cost' => 'required|numeric|min:0',
             ]);
-        } catch (\Illuminate\Validation\ValidationException $e) {
+        } catch (ValidationException $e) {
             throw $e;
         }
 
@@ -247,13 +224,12 @@ class PurchaseOrderController extends Controller
         if (! empty($validated['supplier_delivery_schedule_id'])) {
             $scheduleFits = SupplierDeliverySchedule::query()
                 ->whereKey($validated['supplier_delivery_schedule_id'])
-                ->where('branch_id', $validated['branch_id'])
                 ->where('supplier_id', $validated['supplier_id'])
                 ->exists();
 
             if (! $scheduleFits) {
                 throw ValidationException::withMessages([
-                    'supplier_delivery_schedule_id' => 'That schedule belongs to a different supplier or branch.',
+                    'supplier_delivery_schedule_id' => 'That schedule belongs to a different supplier.',
                 ]);
             }
         }
@@ -263,10 +239,9 @@ class PurchaseOrderController extends Controller
         // confirmation; the operator confirms them from the Inbound register.
         $markOrdered = ! $fromInbound && $request->boolean('mark_ordered');
 
-        // Shop branches cannot send an order straight to the supplier unless
-        // the person raising it carries the approval ability.
-        $branch = Branch::findOrFail($validated['branch_id']);
-        $requiresApproval = ! $branch->isWarehouse();
+        // The store cannot send an order straight to the supplier unless the
+        // person raising it carries the approval ability.
+        $requiresApproval = ! CompanySetting::moduleOn(CompanySetting::MODULE_WAREHOUSING);
         $canApprove = $request->user()->can('approve-purchase-orders');
         $pendingApproval = $markOrdered && $requiresApproval && ! $canApprove;
         $markOrdered = $markOrdered && ! $pendingApproval;
@@ -291,11 +266,9 @@ class PurchaseOrderController extends Controller
                 ]);
             }
 
-            // 🟢 CRITICAL: Bypassing Global Scope to avoid "Undefined Column" error
-            $po = PurchaseOrder::withoutGlobalScope(\App\Models\Scopes\BranchScope::class)->create([
+            $po = PurchaseOrder::create([
                 'po_number' => $poNumber,
                 'supplier_id' => $validated['supplier_id'],
-                'branch_id' => $validated['branch_id'],
                 'supplier_delivery_schedule_id' => $validated['supplier_delivery_schedule_id'] ?? null,
                 'user_id' => Auth::id(), // Ensure this exists in migration
                 'requested_by_id' => Auth::id(),
@@ -313,8 +286,7 @@ class PurchaseOrderController extends Controller
             DB::commit();
 
             try {
-                $this->notifyBranch(
-                    $po->branch_id,
+                $this->notifyAllStaff(
                     'New PO Request',
                     "PO #{$poNumber} created by ".Auth::user()->name.'. Status: '.($pendingApproval ? 'Awaiting approval.' : ($markOrdered ? 'Ordered.' : 'Awaiting confirmation.')),
                     route('purchase-orders.index')
@@ -324,9 +296,8 @@ class PurchaseOrderController extends Controller
                     $this->notifyPermissionHolders(
                         'approve-purchase-orders',
                         'PO awaiting approval',
-                        "PO #{$poNumber} for {$branch->name} was raised by ".Auth::user()->name.' and needs your approval.',
-                        route('purchase-orders.index', ['status' => 'pending_approval']),
-                        $po->branch_id
+                        "PO #{$poNumber} was raised by ".Auth::user()->name.' and needs your approval.',
+                        route('purchase-orders.index', ['status' => 'pending_approval'])
                     );
                 }
             } catch (\Exception $e) {
@@ -334,7 +305,7 @@ class PurchaseOrderController extends Controller
             }
 
             if ($fromInbound) {
-                $redirect = redirect('/warehousing?tab=inbound&branch='.$po->branch_id)
+                $redirect = redirect('/warehousing?tab=inbound')
                     ->with('success', "Purchase order {$poNumber} created. Confirm it once the supplier acknowledges.");
 
                 if ($request->boolean('print_after')) {
@@ -369,14 +340,6 @@ class PurchaseOrderController extends Controller
 
         $validated = $request->validate([
             'supplier_id' => 'required|exists:suppliers,id',
-            'branch_id' => [
-                'required',
-                Rule::exists('branches', 'id')->where(
-                    fn ($q) => $q->where('receives_supplier_deliveries', true)
-                        ->where('is_active', true)
-                        ->whereNull('deleted_at')
-                ),
-            ],
             'order_date' => 'required|date',
             'expected_delivery_date' => 'nullable|date',
             'notes' => 'nullable|string',
@@ -408,7 +371,6 @@ class PurchaseOrderController extends Controller
 
             $purchaseOrder->update([
                 'supplier_id' => $validated['supplier_id'],
-                'branch_id' => $validated['branch_id'],
                 'order_date' => $validated['order_date'],
                 'expected_delivery_date' => $validated['expected_delivery_date'] ?? null,
                 'total_amount' => $grandTotal,
@@ -432,7 +394,6 @@ class PurchaseOrderController extends Controller
     public function markOrdered(Request $request, PurchaseOrder $purchaseOrder)
     {
         $user = $request->user();
-        $purchaseOrder->loadMissing('branch');
 
         $approver = $user->can('approve-purchase-orders');
 
@@ -449,8 +410,7 @@ class PurchaseOrderController extends Controller
                     'approval_notes' => null,
                 ]);
 
-                $this->notifyBranch(
-                    $purchaseOrder->branch_id,
+                $this->notifyAllStaff(
                     'PO Approved',
                     "PO #{$purchaseOrder->po_number} was approved by {$user->name} and is now Ordered.",
                     route('purchase-orders.index')
@@ -475,9 +435,8 @@ class PurchaseOrderController extends Controller
                 $this->notifyPermissionHolders(
                     'approve-purchase-orders',
                     'PO awaiting approval',
-                    "PO #{$purchaseOrder->po_number} for ".($purchaseOrder->branch?->name ?? 'a shop').' was raised by '.$user->name.' and needs your approval.',
-                    route('purchase-orders.index', ['status' => 'pending_approval']),
-                    $purchaseOrder->branch_id
+                    "PO #{$purchaseOrder->po_number} was raised by {$user->name} and needs your approval.",
+                    route('purchase-orders.index', ['status' => 'pending_approval'])
                 );
             } catch (\Exception $e) {
                 // Ignore notification failure
@@ -494,8 +453,7 @@ class PurchaseOrderController extends Controller
                 'approval_notes' => null,
             ]);
 
-            $this->notifyBranch(
-                $purchaseOrder->branch_id,
+            $this->notifyAllStaff(
                 'PO Sent to Supplier',
                 "PO #{$purchaseOrder->po_number} is now Ordered.",
                 route('purchase-orders.index')
@@ -533,8 +491,7 @@ class PurchaseOrderController extends Controller
         ]);
 
         try {
-            $this->notifyBranch(
-                $purchaseOrder->branch_id,
+            $this->notifyAllStaff(
                 'PO returned',
                 "PO #{$purchaseOrder->po_number} was returned by {$request->user()->name}: {$validated['reason']}",
                 route('purchase-orders.index')
@@ -565,7 +522,7 @@ class PurchaseOrderController extends Controller
             'items.*.expiry_date' => ['nullable', 'date'],
         ]);
 
-        $advanced = $this->supportsPartialReceipts($purchaseOrder);
+        $advanced = $this->supportsPartialReceipts();
         $lines = collect($data['items'] ?? []);
         $reason = AdjustmentReason::firstOrCreate(['name' => 'PO Receive'], ['name' => 'PO Receive', 'type' => 'in']);
 
@@ -640,7 +597,6 @@ class PurchaseOrderController extends Controller
                 if ($good > 0) {
                     StockLedger::post(
                         (int) $item->product_id,
-                        (int) $purchaseOrder->branch_id,
                         $good,
                         StockLedger::PURCHASE_RECEIPT,
                         $purchaseOrder,
@@ -705,8 +661,7 @@ class PurchaseOrderController extends Controller
 
             DB::commit();
 
-            $this->notifyBranch(
-                $purchaseOrder->branch_id,
+            $this->notifyAllStaff(
                 'Stock Received',
                 $status === 'received'
                     ? "PO #{$purchaseOrder->po_number} received in full."
@@ -744,7 +699,7 @@ class PurchaseOrderController extends Controller
             return back()->with('flash.error', 'Only open purchase orders can be closed.');
         }
 
-        if (! $this->supportsPartialReceipts($purchaseOrder)) {
+        if (! $this->supportsPartialReceipts()) {
             return back()->with('flash.error', 'Close outstanding units on the standard receive form.');
         }
 
@@ -810,8 +765,7 @@ class PurchaseOrderController extends Controller
 
             DB::commit();
 
-            $this->notifyBranch(
-                $purchaseOrder->branch_id,
+            $this->notifyAllStaff(
                 'Delivery Closed Short',
                 "PO #{$purchaseOrder->po_number} closed with {$short} unit(s) short.",
                 route('purchase-orders.index')
@@ -844,11 +798,9 @@ class PurchaseOrderController extends Controller
         }
     }
 
-    protected function supportsPartialReceipts(PurchaseOrder $purchaseOrder): bool
+    protected function supportsPartialReceipts(): bool
     {
-        $branch = Branch::query()->whereKey($purchaseOrder->branch_id)->first();
-
-        return $branch?->warehouse_pack === Branch::WAREHOUSE_PACK_ADVANCED;
+        return CompanySetting::moduleOn(CompanySetting::MODULE_WAREHOUSING);
     }
 
     /**
@@ -899,8 +851,8 @@ class PurchaseOrderController extends Controller
 
     /**
      * After a receipt, offer bin placement for the goods that just landed.
-     * Only branches running the bins feature, with a user holding putaway
-     * rights and at least one active bin, get the prompt.
+     * Only a user holding putaway rights, with at least one active bin, gets
+     * the prompt.
      *
      * @param  array<int, array{product_id: int, name: string, quantity: int}>  $items
      * @return array<string, mixed>|null
@@ -913,16 +865,7 @@ class PurchaseOrderController extends Controller
             return null;
         }
 
-        $branch = Branch::query()->whereKey($order->branch_id)->first();
-
-        if (! $branch
-            || $branch->warehouse_pack === Branch::WAREHOUSE_PACK_NONE
-            || ! $branch->hasWarehouseFeature('bins')) {
-            return null;
-        }
-
         $locations = WarehouseLocation::query()
-            ->where('branch_id', $branch->id)
             ->where('is_active', true)
             ->orderBy('sort_order')
             ->orderBy('code')
@@ -936,7 +879,6 @@ class PurchaseOrderController extends Controller
 
         $indexed = $locations->keyBy('id');
         $usage = StockLocationAllocation::query()
-            ->where('branch_id', $branch->id)
             ->selectRaw('warehouse_location_id, SUM(quantity) AS units')
             ->groupBy('warehouse_location_id')
             ->pluck('units', 'warehouse_location_id');
@@ -954,8 +896,6 @@ class PurchaseOrderController extends Controller
         };
 
         return [
-            'branch_id' => $branch->id,
-            'branch_name' => $branch->name,
             'source_type' => 'purchase_order',
             'source_id' => $order->id,
             'items' => $items,
@@ -985,8 +925,7 @@ class PurchaseOrderController extends Controller
 
         DockBooking::releaseForSource('purchase_order_id', $purchaseOrder->id);
 
-        $this->notifyBranch(
-            $purchaseOrder->branch_id,
+        $this->notifyAllStaff(
             'PO Cancelled',
             "PO #{$purchaseOrder->po_number} was cancelled.",
             route('purchase-orders.index')
@@ -1011,7 +950,7 @@ class PurchaseOrderController extends Controller
 
     public function exportSinglePdf(PurchaseOrder $purchaseOrder)
     {
-        $purchaseOrder->load(['supplier', 'branch', 'user', 'items.product', 'approvedBy', 'receivedBy']);
+        $purchaseOrder->load(['supplier', 'user', 'items.product', 'approvedBy', 'receivedBy']);
         $company = CompanySetting::where('is_default', true)->first() ?? CompanySetting::first();
         $pdf = Pdf::loadView('purchase-orders.single-pdf', compact('purchaseOrder', 'company'))->setPaper('a4', 'portrait');
 
@@ -1024,7 +963,7 @@ class PurchaseOrderController extends Controller
      */
     public function email(Request $request, PurchaseOrder $purchaseOrder)
     {
-        $purchaseOrder->load(['supplier', 'branch', 'user', 'items.product', 'approvedBy', 'receivedBy']);
+        $purchaseOrder->load(['supplier', 'user', 'items.product', 'approvedBy', 'receivedBy']);
 
         $recipient = $purchaseOrder->supplier?->email;
 
@@ -1097,7 +1036,7 @@ class PurchaseOrderController extends Controller
         $purchaseOrder->load(['items.product']);
 
         return Excel::download(
-            new class($purchaseOrder) implements \Maatwebsite\Excel\Concerns\FromCollection, \Maatwebsite\Excel\Concerns\ShouldAutoSize, \Maatwebsite\Excel\Concerns\WithHeadings
+            new class($purchaseOrder) implements FromCollection, ShouldAutoSize, WithHeadings
             {
                 protected $po;
 
@@ -1130,7 +1069,7 @@ class PurchaseOrderController extends Controller
     public function bulkExportPDF($ids)
     {
         $idArray = explode(',', $ids);
-        $purchaseOrders = PurchaseOrder::whereIn('id', $idArray)->with(['supplier', 'branch', 'requestedBy'])->latest('order_date')->get();
+        $purchaseOrders = PurchaseOrder::whereIn('id', $idArray)->with(['supplier', 'requestedBy'])->latest('order_date')->get();
         if ($purchaseOrders->isEmpty()) {
             return back()->with('flash.error', 'No records selected.');
         }
@@ -1143,13 +1082,13 @@ class PurchaseOrderController extends Controller
     public function bulkExportExcel($ids)
     {
         $idArray = explode(',', $ids);
-        $purchaseOrders = PurchaseOrder::whereIn('id', $idArray)->with(['supplier', 'branch', 'user'])->latest('order_date')->get();
+        $purchaseOrders = PurchaseOrder::whereIn('id', $idArray)->with(['supplier', 'user'])->latest('order_date')->get();
         if ($purchaseOrders->isEmpty()) {
             return back()->with('flash.error', 'No records selected.');
         }
 
         return Excel::download(
-            new class($purchaseOrders) implements \Maatwebsite\Excel\Concerns\FromCollection, \Maatwebsite\Excel\Concerns\WithHeadings
+            new class($purchaseOrders) implements FromCollection, WithHeadings
             {
                 protected $pos;
 
@@ -1164,7 +1103,6 @@ class PurchaseOrderController extends Controller
                         'PO Number' => $po->po_number,
                         'Date' => $po->order_date->format('Y-m-d'),
                         'Supplier' => $po->supplier->name ?? 'N/A',
-                        'Branch' => $po->branch->name ?? 'N/A',
                         'Total Amount' => $po->total_amount,
                         'Status' => Str::title($po->status),
                         'Created By' => $po->user->name,
@@ -1173,7 +1111,7 @@ class PurchaseOrderController extends Controller
 
                 public function headings(): array
                 {
-                    return ['PO Number', 'Date', 'Supplier', 'Branch', 'Total Amount', 'Status', 'Created By'];
+                    return ['PO Number', 'Date', 'Supplier', 'Total Amount', 'Status', 'Created By'];
                 }
             },
             'Purchase_Orders_Log.xlsx'

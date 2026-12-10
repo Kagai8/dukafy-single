@@ -81,7 +81,6 @@ export interface ProductWizardLookupData {
     brands: Lookup[];
     units: Lookup[];
     suppliers: Lookup[];
-    branches: Lookup[];
 }
 
 interface AddButton {
@@ -111,7 +110,6 @@ interface ProductWizardProps {
     multiImagePreviews?: string[];
     setMultiImagePreviews?: (updater: (prev: string[]) => string[]) => void;
     existingMainImage?: string | null;
-    branchLocked?: boolean;
     tax?: TaxSettings;
     taxClasses?: TaxClassOption[];
 }
@@ -132,7 +130,6 @@ const STEPS = [
 // the cashier straight to the field instead of stranding them on Review.
 const STEP_FIELDS: Record<number, string[]> = {
     1: [
-        'opening_branch_id',
         'opening_quantity',
         'opening_serials',
         'opening_ack',
@@ -253,7 +250,6 @@ export function ProductWizard({
     multiImagePreviews = [],
     setMultiImagePreviews,
     existingMainImage,
-    branchLocked = false,
     tax = FALLBACK_TAX_SETTINGS,
     taxClasses = [],
 }: ProductWizardProps) {
@@ -406,9 +402,6 @@ export function ProductWizard({
         next?.focus();
     };
 
-    const openingBranch = lookupData.branches.find(
-        (b) => String(b.id) === String(data.opening_branch_id ?? ''),
-    );
     const openingQuantity = Number(data.opening_quantity) || 0;
     const openingSerials: string[] = Array.isArray(data.opening_serials)
         ? data.opening_serials
@@ -427,9 +420,7 @@ export function ProductWizard({
         isServiceItem ||
         isRecipeItem ||
         openingQuantity <= 0 ||
-        (Boolean(data.opening_branch_id) &&
-            Boolean(data.opening_ack) &&
-            serialOpeningComplete);
+        (Boolean(data.opening_ack) && serialOpeningComplete);
 
     // A serial/IMEI unit is only useful if the buyer can come back for cover,
     // so the warranty is part of the item's completeness, not a nice-to-have.
@@ -550,9 +541,6 @@ export function ProductWizard({
             }
         }
         if (step === 1 && mode === 'create' && openingQuantity > 0) {
-            if (!data.opening_branch_id)
-                next.opening_branch_id =
-                    'Choose the branch that receives the opening stock.';
             if (!data.opening_ack)
                 next.opening_ack =
                     'Confirm that corrections must go through a stock adjustment request.';
@@ -700,8 +688,6 @@ export function ProductWizard({
 
         if (target === 1) {
             if (mode === 'create' && openingQuantity > 0) {
-                if (!data.opening_branch_id)
-                    problems.push('the branch receiving opening stock');
                 if (!serialOpeningComplete)
                     problems.push(
                         `one serial per opening unit (${openingSerials.length} of ${Math.floor(openingQuantity)})`,
@@ -763,8 +749,7 @@ export function ProductWizard({
                 order.find((index) => stepProblems(index).length > 0) ?? 0;
             const messages = order.flatMap((index) =>
                 stepProblems(index).map(
-                    (problem) =>
-                        `${STEPS[index].title} needs ${problem}`,
+                    (problem) => `${STEPS[index].title} needs ${problem}`,
                 ),
             );
 
@@ -2346,56 +2331,7 @@ export function ProductWizard({
                                                 </span>
                                             </div>
 
-                                            <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                                                <Field
-                                                    label="Branch"
-                                                    error={fieldError(
-                                                        'opening_branch_id',
-                                                    )}
-                                                    hint={
-                                                        branchLocked
-                                                            ? 'Locked to your assigned branch.'
-                                                            : 'Only stock-holding branches can receive it.'
-                                                    }
-                                                >
-                                                    <Select
-                                                        value={String(
-                                                            data.opening_branch_id ??
-                                                                '',
-                                                        )}
-                                                        onValueChange={(v) =>
-                                                            setData(
-                                                                'opening_branch_id',
-                                                                v,
-                                                            )
-                                                        }
-                                                        disabled={
-                                                            isDisabled ||
-                                                            branchLocked
-                                                        }
-                                                    >
-                                                        <SelectTrigger className="h-11 rounded-lg border-border bg-card text-[13px] shadow-none">
-                                                            <SelectValue placeholder="Select branch" />
-                                                        </SelectTrigger>
-                                                        <SelectContent>
-                                                            {lookupData.branches.map(
-                                                                (b) => (
-                                                                    <SelectItem
-                                                                        key={
-                                                                            b.id
-                                                                        }
-                                                                        value={String(
-                                                                            b.id,
-                                                                        )}
-                                                                    >
-                                                                        {b.name}
-                                                                    </SelectItem>
-                                                                ),
-                                                            )}
-                                                        </SelectContent>
-                                                    </Select>
-                                                </Field>
-
+                                            <div className="mt-3 grid gap-3">
                                                 <Field
                                                     label="Units on hand"
                                                     error={fieldError(
@@ -2455,10 +2391,9 @@ export function ProductWizard({
                                             </div>
 
                                             <p className="mt-3 text-[12px] text-muted-foreground">
-                                                {openingQuantity > 0 &&
-                                                openingBranch
-                                                    ? `${openingBranch.name} will start with ${openingQuantity} unit${openingQuantity === 1 ? '' : 's'} on hand.`
-                                                    : 'This product will start with no stock in any branch.'}
+                                                {openingQuantity > 0
+                                                    ? `This product will start with ${openingQuantity} unit${openingQuantity === 1 ? '' : 's'} on hand.`
+                                                    : 'This product will start with no stock.'}
                                             </p>
 
                                             {serialOpeningRequired && (
@@ -3337,14 +3272,6 @@ export function ProductWizard({
                                                     <dl className="mt-2 space-y-1.5 text-[12.5px]">
                                                         {[
                                                             [
-                                                                'Branch',
-                                                                openingQuantity >
-                                                                0
-                                                                    ? (openingBranch?.name ??
-                                                                      'Not chosen')
-                                                                    : 'All branches',
-                                                            ],
-                                                            [
                                                                 'Units on hand',
                                                                 openingQuantity >
                                                                 0
@@ -3385,8 +3312,7 @@ export function ProductWizard({
                                                     ) : (
                                                         <p className="mt-2 text-[11px] text-muted-foreground">
                                                             Receive stock later
-                                                            through goods-in or
-                                                            a transfer.
+                                                            through goods-in.
                                                         </p>
                                                     )}
                                                 </div>

@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Models\AdjustmentReason;
-use App\Models\BranchPaymentSetting;
 use App\Models\CardTransaction;
 use App\Models\Category;
 use App\Models\CompanySetting;
@@ -12,6 +11,7 @@ use App\Models\CustomerDebt;
 use App\Models\ManualTransaction;
 use App\Models\MpesaTransaction;
 use App\Models\Payment;
+use App\Models\PaymentSetting;
 use App\Models\PaymentToCustomer;
 use App\Models\PosSale;
 use App\Models\PosSaleItem;
@@ -22,6 +22,7 @@ use App\Models\SaleItem;
 use App\Models\StockSerial;
 use App\Models\Unit;
 use App\Support\CatalogueScope;
+use App\Support\DeliveryPlanner;
 use App\Support\MoneyTrail;
 use App\Support\OfferPricing;
 use App\Support\PesapalGateway;
@@ -45,14 +46,7 @@ class PosController extends Controller
 {
     public function index(Request $request)
     {
-        if (! Auth::user()->branchCanSell()) {
-            abort(403, 'This branch is not set up to sell to customers. Enable selling on the branch or contact an administrator.');
-        }
-
-        $branchId = Auth::user()->branch_id;
-
         $activeSession = PosSession::where('user_id', Auth::id())
-            ->where('branch_id', $branchId)
             ->where('status', 'open')
             ->first();
 
@@ -60,9 +54,7 @@ class PosController extends Controller
 
         $activeOffers = OfferPricing::activeOffers();
 
-        $products = Product::with(['category', 'unit', 'components.component.unit', 'stocks' => function ($q) use ($branchId) {
-            $q->where('branch_id', $branchId);
-        }])
+        $products = Product::with(['category', 'unit', 'components.component.unit', 'stocks'])
             ->select('id', 'category_id', 'unit_id', 'name', 'sku', 'plu', 'barcode', 'retail_price', 'wholesale_price', 'special_price', 'main_image', 'tax_class', 'item_type', 'has_bom', 'tracks_serial', 'warranty_type', 'warranty_months')
             // The till only offers what the business can currently sell: no
             // inactive rows, no internal ingredients and nothing from a
@@ -120,7 +112,6 @@ class PosController extends Controller
 
         $topSellerIds = PosSaleItem::query()
             ->join('pos_sales', 'pos_sales.id', '=', 'pos_sale_items.pos_sale_id')
-            ->where('pos_sales.branch_id', $branchId)
             ->where('pos_sales.created_at', '>=', now()->subDays(90))
             ->groupBy('pos_sale_items.product_id')
             ->orderByRaw('SUM(pos_sale_items.quantity) DESC')
@@ -166,8 +157,7 @@ class PosController extends Controller
                 ];
             });
 
-        $parkedSales = PosSale::where('branch_id', $branchId)
-            ->where('status', 'parked')
+        $parkedSales = PosSale::where('status', 'parked')
             ->with([
                 'customer:id,name',
                 'items.product.unit',
@@ -180,7 +170,7 @@ class PosController extends Controller
         $walkInCustomer = Customer::where('name', 'Walk-In Customer')->first();
         if (! $walkInCustomer) {
             $walkInCustomer = Customer::create([
-                'name' => 'Walk-In Customer', 'number' => '000000000', 'credit_limit' => 0, 'branch_id' => Auth::user()->branch_id,
+                'name' => 'Walk-In Customer', 'number' => '000000000', 'credit_limit' => 0,
             ]);
             $walkInDebt = 0;
         } else {
@@ -218,10 +208,6 @@ class PosController extends Controller
 
     public function store(Request $request)
     {
-        if (! Auth::user()->branchCanSell()) {
-            return back()->with('error', 'This branch is not set up to sell to customers.');
-        }
-
         $validated = $request->validate([
             'customer_id' => 'required|exists:customers,id',
             'cart' => 'required|array|min:1',
@@ -243,7 +229,22 @@ class PosController extends Controller
             'payments.*.card_auth_code' => 'nullable|string|max:40',
             'status' => 'required|in:completed,parked',
             'idempotency_key' => 'nullable|string|max:64',
+            'delivery' => 'nullable|array',
+            'delivery.requested' => 'sometimes|boolean',
+            'delivery.address' => 'nullable|string|max:255',
+            'delivery.contact_name' => 'nullable|string|max:120',
+            'delivery.contact_phone' => 'nullable|string|max:30',
+            'delivery.scheduled_for' => 'nullable|date',
+            'delivery.notes' => 'nullable|string|max:500',
         ]);
+
+        $deliveryRequested = (bool) data_get($validated, 'delivery.requested', false);
+
+        if ($deliveryRequested && trim((string) data_get($validated, 'delivery.address', '')) === '') {
+            throw ValidationException::withMessages([
+                'delivery.address' => 'Add the delivery address before completing this sale.',
+            ]);
+        }
 
         DB::beginTransaction();
         try {
@@ -257,7 +258,6 @@ class PosController extends Controller
                 DB::select('SELECT pg_advisory_xact_lock(?)', [crc32('pos-sale:'.$idempotencyKey)]);
 
                 $existing = PosSale::where('idempotency_key', $idempotencyKey)
-                    ->where('branch_id', $user->branch_id)
                     ->first();
 
                 if ($existing) {
@@ -268,7 +268,7 @@ class PosController extends Controller
             }
 
             $session = PosSession::firstOrCreate(
-                ['user_id' => $user->id, 'branch_id' => $user->branch_id, 'status' => 'open'],
+                ['user_id' => $user->id, 'status' => 'open'],
                 ['opening_cash' => 0, 'start_time' => now()]
             );
 
@@ -353,7 +353,6 @@ class PosController extends Controller
             }
 
             $sale = PosSale::create([
-                'branch_id' => $user->branch_id,
                 'user_id' => $user->id,
                 'customer_id' => $validated['customer_id'],
                 'pos_session_id' => $session->id,
@@ -409,12 +408,6 @@ class PosController extends Controller
                             ]);
                         }
 
-                        if ((int) $unit->branch_id !== (int) $user->branch_id) {
-                            throw ValidationException::withMessages([
-                                "cart.{$index}.serials" => "Serial {$serialNo} is registered at another branch. Sell it where it is stocked.",
-                            ]);
-                        }
-
                         if ($unit->status !== StockSerial::STATUS_IN_STOCK) {
                             throw ValidationException::withMessages([
                                 "cart.{$index}.serials" => "Serial {$serialNo} is already ".str_replace('_', ' ', $unit->status).'. Only in-stock units can be sold.',
@@ -453,7 +446,6 @@ class PosController extends Controller
 
                 SaleStock::sell(
                     $product,
-                    (int) $user->branch_id,
                     $quantity,
                     StockLedger::POS_SALE,
                     $sale,
@@ -465,7 +457,6 @@ class PosController extends Controller
                 foreach ($line['addon_products'] as $addon) {
                     SaleStock::sell(
                         $addon['product'],
-                        (int) $user->branch_id,
                         Quantity::normalize($quantity * $addon['quantity']),
                         StockLedger::POS_SALE,
                         $sale,
@@ -477,7 +468,6 @@ class PosController extends Controller
 
                 foreach ($serialUnits as $unit) {
                     $unit->update([
-                        'branch_id' => $user->branch_id,
                         'status' => StockSerial::STATUS_SOLD,
                         'source_type' => PosSale::class,
                         'source_id' => $sale->id,
@@ -497,7 +487,7 @@ class PosController extends Controller
                 $paymentStatus = $settled >= ((float) $sale->total_amount - 0.01) ? 'paid' : 'partial';
 
                 $ledger = Sale::create([
-                    'branch_id' => $user->branch_id, 'user_id' => $user->id, 'customer_id' => $validated['customer_id'],
+                    'user_id' => $user->id, 'customer_id' => $validated['customer_id'],
                     'source_type' => PosSale::class, 'source_id' => $sale->id, 'reference_no' => $sale->receipt_number,
                     'total_amount' => $sale->total_amount, 'tax_amount' => $sale->tax_amount, 'paid_amount' => $settled, 'payment_status' => $paymentStatus, 'status' => 'completed',
                 ]);
@@ -529,6 +519,23 @@ class PosController extends Controller
                         'warranty_expires_at' => $posItem->warranty_expires_at,
                     ]);
                 }
+
+                if ($deliveryRequested) {
+                    if ($sale->customer?->isSystemRecord()) {
+                        throw ValidationException::withMessages([
+                            'delivery.requested' => 'Walk-in sales are collected at the counter.',
+                        ]);
+                    }
+
+                    DeliveryPlanner::createFromSale($ledger, [
+                        'address' => $validated['delivery']['address'] ?? null,
+                        'contact_name' => $validated['delivery']['contact_name'] ?? null,
+                        'contact_phone' => $validated['delivery']['contact_phone'] ?? null,
+                        'scheduled_for' => $validated['delivery']['scheduled_for'] ?? null,
+                        'notes' => $validated['delivery']['notes'] ?? null,
+                        'created_by_id' => $user->id,
+                    ]);
+                }
             }
 
             DB::commit();
@@ -536,8 +543,7 @@ class PosController extends Controller
             // 🟢 NOTIFICATION TRIGGER
             // Now links to the Sales Index page
             if ($validated['status'] === 'completed') {
-                $this->notifyBranch(
-                    $user->branch_id,
+                $this->notifyAllStaff(
                     'New POS Sale',
                     "Receipt #{$sale->receipt_number} generated by {$user->name} (".number_format($sale->total_amount).')',
                     route('sales.index') // 👈 Links to your Sales History list
@@ -646,7 +652,7 @@ class PosController extends Controller
             $tendered = round((float) $line['amount'], 2);
             $ref = $line['transaction_ref'] ?? null;
 
-            BranchPaymentSetting::assertEnabled((int) $sale->branch_id, $method);
+            PaymentSetting::assertEnabled($method);
 
             if ($method === 'credit_limit') {
                 if ($tendered > $remaining + 0.009) {
@@ -663,7 +669,6 @@ class PosController extends Controller
                 }
 
                 CustomerDebt::create([
-                    'branch_id' => $sale->branch_id,
                     'user_id' => $sale->user_id,
                     'customer_id' => $sale->customer_id,
                     'source_type' => PosSale::class,
@@ -678,7 +683,7 @@ class PosController extends Controller
                 // Settles the sale without moving cash; kept in the payments ledger
                 // so the settled amount and its source are auditable.
                 Payment::create([
-                    'branch_id' => $sale->branch_id, 'user_id' => $sale->user_id, 'payment_group_id' => $groupId,
+                    'user_id' => $sale->user_id, 'payment_group_id' => $groupId,
                     'payable_type' => PosSale::class, 'payable_id' => $sale->id,
                     'method' => 'credit_limit', 'amount' => $tendered, 'status' => 'completed',
                     'payment_date' => now(),
@@ -697,7 +702,7 @@ class PosController extends Controller
             if ($method === 'mpesa') {
                 // Claim the confirmed Daraja transaction so the same receipt
                 // can never settle a second sale.
-                $childModel = MpesaTransaction::claimConfirmed((int) $sale->branch_id, $ref, $tendered);
+                $childModel = MpesaTransaction::claimConfirmed($ref, $tendered);
 
                 if (! $childModel) {
                     MoneyTrail::assertReferenceUnused($ref);
@@ -716,7 +721,7 @@ class PosController extends Controller
                     'method_category' => $category, 'reference_no' => $ref, 'amount_tendered' => $tendered, 'notes' => 'POS Sale',
                 ]);
             } elseif ($method === 'card') {
-                $claimed = PesapalGateway::claim((int) $sale->branch_id, $ref, $tendered);
+                $claimed = PesapalGateway::claim($ref, $tendered);
 
                 if (($line['gateway'] ?? null) === PesapalGateway::PROVIDER && ! $claimed) {
                     throw new \RuntimeException('This card payment is not confirmed by Pesapal yet. Finish it on the card page, or record the card manually.');
@@ -734,7 +739,7 @@ class PosController extends Controller
             }
 
             $payment = Payment::create([
-                'branch_id' => $sale->branch_id, 'user_id' => $sale->user_id, 'payment_group_id' => $groupId,
+                'user_id' => $sale->user_id, 'payment_group_id' => $groupId,
                 'payable_type' => PosSale::class, 'payable_id' => $sale->id, 'method_type' => $childModel->getMorphClass(),
                 'method_id' => $childModel->id, 'method' => $method, 'gateway' => $line['gateway'] ?? null,
                 'meta' => ['tendered' => $tendered, 'change' => $lineChange],
@@ -777,28 +782,22 @@ class PosController extends Controller
 
     public function openSession(Request $request)
     {
-        if (! Auth::user()->branchCanSell()) {
-            return back()->with('error', 'This branch is not set up to sell to customers.');
-        }
-
         $validated = $request->validate(['opening_cash' => 'required|numeric|min:0']);
         $user = Auth::user();
 
-        if (PosSession::where('user_id', $user->id)->where('branch_id', $user->branch_id)->where('status', 'open')->exists()) {
+        if (PosSession::where('user_id', $user->id)->where('status', 'open')->exists()) {
             return back()->with('error', 'You already have an open session.');
         }
 
         PosSession::create([
-            'branch_id' => $user->branch_id,
             'user_id' => $user->id,
             'start_time' => now(),
             'opening_cash' => $validated['opening_cash'],
             'status' => 'open',
         ]);
 
-        // 🟢 NOTIFY BRANCH (Shift Started)
-        $this->notifyBranch(
-            $user->branch_id,
+        // Notify the team (shift started)
+        $this->notifyAllStaff(
             'Register Opened',
             "{$user->name} opened a new shift. Opening Float: ".number_format($validated['opening_cash']),
             null // No specific link needed, or link to POS
@@ -818,7 +817,6 @@ class PosController extends Controller
 
         // Find the open session
         $session = PosSession::where('user_id', $user->id)
-            ->where('branch_id', $user->branch_id)
             ->where('status', 'open')
             ->first();
 
@@ -849,12 +847,11 @@ class PosController extends Controller
             'notes' => $validated['notes'] ?? null,
         ]);
 
-        // 🟢 NOTIFY BRANCH (Shift Ended - Important for Managers)
+        // Notify the team (shift ended, important for managers)
         // We include the difference so managers spot theft/errors immediately
         $diffString = $difference > 0 ? '+'.number_format($difference) : number_format($difference);
 
-        $this->notifyBranch(
-            $user->branch_id,
+        $this->notifyAllStaff(
             'Register Closed',
             "{$user->name} closed shift. Count: ".number_format($validated['closing_cash']).". Diff: {$diffString}",
             route('sales.index') // Link to sales to review performance
@@ -879,7 +876,6 @@ class PosController extends Controller
             foreach ($posSale->items as $item) {
                 StockLedger::post(
                     (int) $item->product_id,
-                    (int) $posSale->branch_id,
                     Quantity::normalize($item->quantity),
                     StockLedger::POS_RESUME,
                     $posSale,

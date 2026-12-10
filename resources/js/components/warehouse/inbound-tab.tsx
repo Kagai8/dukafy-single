@@ -28,7 +28,6 @@ import { QUANTITY_STEP } from '@/lib/format';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { router } from '@inertiajs/react';
 import {
-    ArrowLeftRight,
     CalendarClock,
     CheckCircle2,
     ClipboardList,
@@ -108,61 +107,14 @@ export interface InboundRow {
     notes: string | null;
 }
 
-export interface InboundTransferRow {
-    id: number;
-    reference: string;
-    status: string;
-    bucket: 'expected' | 'inbound' | 'received' | 'denied';
-    source: string;
-    source_code: string | null;
-    scheduled: string | null;
-    overdue: boolean;
-    days: number;
-    transfer_date: string | null;
-    approved_at: string | null;
-    received_at: string | null;
-    received_by: string | null;
-    items_count: number;
-    units: number;
-    delivery_type: string | null;
-    vehicle: string | null;
-    driver: string | null;
-    carrier: string | null;
-    tracking: string | null;
-    items: {
-        id: number;
-        product: string;
-        sku: string | null;
-        quantity: number;
-    }[];
-    notes: string | null;
-}
-
-export interface InboundTransferCounts {
-    all: number;
-    expected: number;
-    inbound: number;
-    received: number;
-    denied: number;
-}
-
-export interface InboundTransferStats {
-    expected: number;
-    inbound: number;
-    received: number;
-    denied: number;
-    units: number;
-    overdue: number;
-}
-
 export interface InboundLogRow {
     id: string;
     kind: string;
-    group: 'orders' | 'receipts' | 'transfers';
+    group: 'orders' | 'receipts';
     at: string | null;
     date: string;
     document: string;
-    document_type: 'po' | 'transfer';
+    document_type: 'po';
     document_id: number;
     party: string;
     status: string;
@@ -180,7 +132,6 @@ export interface InboundLogCounts {
     all: number;
     orders: number;
     receipts: number;
-    transfers: number;
 }
 
 export interface ScheduleRow {
@@ -229,8 +180,6 @@ export interface InboundOperator {
         generate: boolean;
         print: boolean;
         email: boolean;
-        receiveTransfer: boolean;
-        printTransfers: boolean;
     };
 }
 
@@ -252,19 +201,16 @@ export interface InboundPoStats {
     value: number;
 }
 
-export type InboundSub = 'po' | 'transfers' | 'log';
+export type InboundSub = 'po' | 'log';
 
 interface InboundTabProps {
-    branchId: number;
-    branchName: string;
     sub: InboundSub;
     status: string | null;
     inbound: Paginated<InboundRow>;
-    transfers: Paginated<InboundTransferRow> | null;
     logEvents: Paginated<InboundLogRow> | null;
     logCounts: InboundLogCounts | null;
-    counts: InboundCounts | InboundTransferCounts;
-    stats: InboundPoStats | InboundTransferStats;
+    counts: InboundCounts;
+    stats: InboundPoStats;
     schedules: ScheduleRow[];
     operator: InboundOperator;
     dateFrom: string | null;
@@ -316,12 +262,9 @@ interface PurchaseDraftLine {
 }
 
 export function InboundTab({
-    branchId,
-    branchName,
     sub,
     status,
     inbound,
-    transfers,
     logEvents,
     logCounts,
     counts,
@@ -456,7 +399,6 @@ export function InboundTab({
             {
                 tab: 'inbound',
                 sub,
-                branch: branchId,
                 date_from: next.from ?? fromDate,
                 date_to: next.to ?? toDate,
                 status: nextStatus || undefined,
@@ -854,7 +796,6 @@ export function InboundTab({
             '/purchase-orders',
             {
                 supplier_id: Number(purchase.supplierId),
-                branch_id: branchId,
                 supplier_delivery_schedule_id: purchase.scheduleId
                     ? Number(purchase.scheduleId)
                     : null,
@@ -946,7 +887,6 @@ export function InboundTab({
             }));
 
         const payload = {
-            branch_id: branchId,
             supplier_id: Number(draft.supplierId),
             cadence_type: draft.cadenceType,
             interval_days:
@@ -1044,11 +984,6 @@ export function InboundTab({
         pending?: boolean;
     }[] = [
         { id: 'po', label: 'PO & Deliveries', icon: ClipboardList },
-        {
-            id: 'transfers',
-            label: 'Transfers',
-            icon: ArrowLeftRight,
-        },
         { id: 'log', label: 'Inbound Log', icon: ScrollText },
     ];
 
@@ -1112,7 +1047,6 @@ export function InboundTab({
                                     {
                                         tab: 'inbound',
                                         sub: entry.id,
-                                        branch: branchId,
                                         date_from: fromDate || undefined,
                                         date_to: toDate || undefined,
                                     },
@@ -1194,7 +1128,7 @@ export function InboundTab({
                                     Delivery schedules
                                 </h2>
                                 <p className="mt-0.5 text-[11.5px] text-muted-foreground">
-                                    Recurring supplier cycles into {branchName}.
+                                    Recurring supplier cycles into this store.
                                     Generate an order in one click when a
                                     delivery is due, or keep one-off orders
                                     alongside them.
@@ -1400,7 +1334,7 @@ export function InboundTab({
                                         Purchase orders
                                     </h2>
                                     <p className="mt-0.5 text-[11.5px] text-muted-foreground">
-                                        Every order for this branch stays on the
+                                        Every order in this store stays on the
                                         register — awaiting confirmation,
                                         confirmed, part received, closed or
                                         cancelled. Window defaults to this
@@ -2002,30 +1936,14 @@ export function InboundTab({
                         )}
                     </section>
                 </>
-            ) : sub === 'transfers' ? (
-                <TransferRegister
-                    branchId={branchId}
-                    branchName={branchName}
-                    transfers={transfers}
-                    counts={counts as InboundTransferCounts}
-                    stats={stats as InboundTransferStats}
-                    status={status}
-                    dateFrom={dateFrom}
-                    dateTo={dateTo}
-                    canReceive={operator.can.receiveTransfer}
-                    canPrint={operator.can.printTransfers}
-                />
             ) : (
                 <InboundLogPane
-                    branchId={branchId}
-                    branchName={branchName}
                     events={logEvents}
                     counts={logCounts}
                     status={status}
                     dateFrom={dateFrom}
                     dateTo={dateTo}
                     canPrintPo={operator.can.print}
-                    canPrintTransfers={operator.can.printTransfers}
                 />
             )}
 
@@ -2462,7 +2380,6 @@ export function InboundTab({
                                       {
                                           tab: 'inbound',
                                           sub: 'log',
-                                          branch: branchId,
                                           status: 'orders',
                                       },
                                       { preserveScroll: true },
@@ -3102,7 +3019,7 @@ export function InboundTab({
                                                 Ship to
                                             </p>
                                             <p className="truncate text-[12px] text-foreground">
-                                                {branchName}
+                                                This store
                                             </p>
                                         </div>
                                         <div className="min-w-0">
@@ -3631,25 +3548,19 @@ export function InboundTab({
 }
 
 function InboundLogPane({
-    branchId,
-    branchName,
     events,
     counts,
     status,
     dateFrom,
     dateTo,
     canPrintPo,
-    canPrintTransfers,
 }: {
-    branchId: number;
-    branchName: string;
     events: Paginated<InboundLogRow> | null;
     counts: InboundLogCounts | null;
     status: string | null;
     dateFrom: string | null;
     dateTo: string | null;
     canPrintPo: boolean;
-    canPrintTransfers: boolean;
 }) {
     const list = events ?? {
         data: [],
@@ -3661,7 +3572,7 @@ function InboundLogPane({
         total: 0,
     };
 
-    const totals = counts ?? { all: 0, orders: 0, receipts: 0, transfers: 0 };
+    const totals = counts ?? { all: 0, orders: 0, receipts: 0 };
 
     const [search, setSearch] = useState('');
     const [fromDate, setFromDate] = useState(dateFrom ?? '');
@@ -3683,7 +3594,6 @@ function InboundLogPane({
             {
                 tab: 'inbound',
                 sub: 'log',
-                branch: branchId,
                 date_from: next.from ?? fromDate,
                 date_to: next.to ?? toDate,
                 status: nextStatus || undefined,
@@ -3696,7 +3606,6 @@ function InboundLogPane({
         { id: '', label: 'All', count: totals.all },
         { id: 'orders', label: 'Purchase orders', count: totals.orders },
         { id: 'receipts', label: 'Receipts', count: totals.receipts },
-        { id: 'transfers', label: 'Transfers', count: totals.transfers },
     ];
 
     const kindMeta = (row: InboundLogRow) => {
@@ -3743,36 +3652,6 @@ function InboundLogPane({
                     variant: 'outline' as const,
                     className: 'text-destructive',
                 };
-            case 'tr_approved':
-                return {
-                    label: 'Transfer approved',
-                    variant: 'outline' as const,
-                    className: 'border-primary/40 text-primary',
-                };
-            case 'tr_dispatched':
-                return {
-                    label: 'In transit',
-                    variant: 'outline' as const,
-                    className: 'border-warning/50 text-warning',
-                };
-            case 'tr_received':
-                return {
-                    label: 'Transfer received',
-                    variant: 'default' as const,
-                    className: undefined,
-                };
-            case 'tr_denied':
-                return {
-                    label: 'Transfer denied',
-                    variant: 'outline' as const,
-                    className: 'text-destructive',
-                };
-            case 'tr_cancelled':
-                return {
-                    label: 'Transfer cancelled',
-                    variant: 'outline' as const,
-                    className: 'text-destructive',
-                };
             default:
                 return {
                     label: row.kind,
@@ -3787,14 +3666,9 @@ function InboundLogPane({
             ? formatDate(row.date)
             : `${formatDate(row.date)} · ${row.at.slice(11, 16)}`;
 
-    const canPrint = (row: InboundLogRow) =>
-        row.document_type === 'po' ? canPrintPo : canPrintTransfers;
-
     const printDocument = (row: InboundLogRow) =>
         window.open(
-            row.document_type === 'po'
-                ? route('purchase-orders.export.pdf.single', row.document_id)
-                : route('stock-transfers.export.pdf.single', row.document_id),
+            route('purchase-orders.export.pdf.single', row.document_id),
             '_blank',
         );
 
@@ -3812,11 +3686,11 @@ function InboundLogPane({
 
     return (
         <>
-            <StatStrip columns={4}>
+            <StatStrip columns={3}>
                 <StatCard
                     label="Events"
                     value={totals.all}
-                    hint={`In ${branchName} this window`}
+                    hint="In this store this window"
                     icon={ScrollText}
                     tone="neutral"
                 />
@@ -3834,13 +3708,6 @@ function InboundLogPane({
                     icon={CheckCircle2}
                     tone="success"
                 />
-                <StatCard
-                    label="Transfers"
-                    value={totals.transfers}
-                    hint="Approved, in transit or received"
-                    icon={ArrowLeftRight}
-                    tone="info"
-                />
             </StatStrip>
 
             <section className="overflow-hidden rounded-xl border border-border bg-card shadow-xs">
@@ -3852,11 +3719,10 @@ function InboundLogPane({
                                 Inbound log
                             </h2>
                             <p className="mt-0.5 text-[11.5px] text-muted-foreground">
-                                Read-only trail of every inbound event for{' '}
-                                {branchName} — orders generated, confirmed or
-                                emailed to the supplier, each receipt including
-                                short-closes, and the incoming transfer
-                                lifecycle. Window defaults to this month.
+                                Read-only trail of every inbound event in this
+                                store — orders generated, confirmed or emailed
+                                to the supplier, and each receipt including
+                                short-closes. Window defaults to this month.
                             </p>
                         </div>
                         <p className="text-[11.5px] text-muted-foreground">
@@ -3994,9 +3860,7 @@ function InboundLogPane({
                                                 {row.document}
                                             </p>
                                             <p className="text-[10.5px] text-muted-foreground">
-                                                {row.document_type === 'po'
-                                                    ? 'Purchase order'
-                                                    : 'Stock transfer'}
+                                                Purchase order
                                             </p>
                                         </td>
                                         <td className="px-3 py-2.5 text-foreground">
@@ -4151,7 +4015,7 @@ function InboundLogPane({
                     </div>
 
                     <DialogFooter className="border-t border-border px-5 py-3">
-                        {detail && canPrint(detail) && (
+                        {detail && canPrintPo && (
                             <Button
                                 type="button"
                                 variant="outline"
@@ -4172,743 +4036,6 @@ function InboundLogPane({
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
-        </>
-    );
-}
-
-function TransferRegister({
-    branchId,
-    branchName,
-    transfers,
-    counts,
-    stats,
-    status,
-    dateFrom,
-    dateTo,
-    canReceive,
-    canPrint,
-}: {
-    branchId: number;
-    branchName: string;
-    transfers: Paginated<InboundTransferRow> | null;
-    counts: InboundTransferCounts;
-    stats: InboundTransferStats;
-    status: string | null;
-    dateFrom: string | null;
-    dateTo: string | null;
-    canReceive: boolean;
-    canPrint: boolean;
-}) {
-    const list = transfers ?? {
-        data: [],
-        links: [],
-        current_page: 1,
-        last_page: 1,
-        from: null,
-        to: null,
-        total: 0,
-    };
-
-    const [search, setSearch] = useState('');
-    const [fromDate, setFromDate] = useState(dateFrom ?? '');
-    const [toDate, setToDate] = useState(dateTo ?? '');
-    const [selected, setSelected] = useState<number[]>([]);
-    const [detail, setDetail] = useState<InboundTransferRow | null>(null);
-    const [target, setTarget] = useState<InboundTransferRow | null>(null);
-    const [receiving, setReceiving] = useState(false);
-
-    useEffect(() => setFromDate(dateFrom ?? ''), [dateFrom]);
-    useEffect(() => setToDate(dateTo ?? ''), [dateTo]);
-    useEffect(() => {
-        setSelected([]);
-    }, [list.current_page, status]);
-
-    const dated = Boolean(fromDate || toDate);
-
-    const visit = (
-        next: { from?: string; to?: string; status?: string | null } = {},
-    ) => {
-        const nextStatus = next.status !== undefined ? next.status : status;
-
-        router.get(
-            '/warehousing',
-            {
-                tab: 'inbound',
-                sub: 'transfers',
-                branch: branchId,
-                date_from: next.from ?? fromDate,
-                date_to: next.to ?? toDate,
-                status: nextStatus || undefined,
-            },
-            { preserveState: true, preserveScroll: true },
-        );
-    };
-
-    const chips = [
-        { id: '', label: 'All', count: counts.all },
-        { id: 'expected', label: 'Expected', count: counts.expected },
-        { id: 'inbound', label: 'Inbound', count: counts.inbound },
-        { id: 'received', label: 'Received', count: counts.received },
-        { id: 'denied', label: 'Denied / cancelled', count: counts.denied },
-    ];
-
-    const rows = useMemo(() => {
-        const term = search.trim().toLowerCase();
-
-        return list.data.filter((row) => {
-            if (term === '') return true;
-
-            return `${row.reference} ${row.source} ${row.vehicle ?? ''} ${row.carrier ?? ''} ${row.driver ?? ''}`
-                .toLowerCase()
-                .includes(term);
-        });
-    }, [list.data, search]);
-
-    const visibleIds = rows.map((row) => row.id);
-    const allSelected =
-        visibleIds.length > 0 &&
-        visibleIds.every((id) => selected.includes(id));
-
-    const toggleSelected = (id: number) =>
-        setSelected((current) =>
-            current.includes(id)
-                ? current.filter((entry) => entry !== id)
-                : [...current, id],
-        );
-
-    const toggleAll = () =>
-        setSelected(allSelected ? [] : [...new Set(visibleIds)]);
-
-    const printOne = (id: number) =>
-        window.open(route('stock-transfers.export.pdf.single', id), '_blank');
-
-    const printSelected = () => {
-        if (selected.length === 0) return;
-
-        window.open(
-            route('stock-transfers.bulk-export.pdf', {
-                ids: selected.join(','),
-            }),
-            '_blank',
-        );
-    };
-
-    const receive = () => {
-        if (!target) return;
-
-        router.post(
-            `/warehousing/transfers/${target.id}/receive`,
-            {},
-            {
-                preserveScroll: true,
-                onStart: () => setReceiving(true),
-                onFinish: () => setReceiving(false),
-                onSuccess: () => {
-                    toast.success(
-                        `${target.reference} received — stock added to ${branchName}.`,
-                    );
-                    setTarget(null);
-                    setDetail(null);
-                },
-                onError: (errors) =>
-                    toast.error(
-                        Object.values(errors)[0] ??
-                            'Could not receive this transfer.',
-                    ),
-            },
-        );
-    };
-
-    const statusMeta = (row: InboundTransferRow) => {
-        switch (row.status) {
-            case 'accepted':
-                return {
-                    label: 'Expected',
-                    variant: 'outline' as const,
-                    className: 'border-primary/40 text-primary',
-                };
-            case 'sent':
-                return {
-                    label: 'Inbound',
-                    variant: 'outline' as const,
-                    className: 'border-warning/50 text-warning',
-                };
-            case 'received':
-                return {
-                    label: 'Received',
-                    variant: 'default' as const,
-                    className: undefined,
-                };
-            case 'rejected':
-                return {
-                    label: 'Rejected',
-                    variant: 'outline' as const,
-                    className: 'text-muted-foreground',
-                };
-            case 'cancelled':
-                return {
-                    label: 'Cancelled',
-                    variant: 'outline' as const,
-                    className: 'text-muted-foreground',
-                };
-            default:
-                return {
-                    label: 'Denied',
-                    variant: 'outline' as const,
-                    className: 'text-muted-foreground',
-                };
-        }
-    };
-
-    const transport = (row: InboundTransferRow) =>
-        row.vehicle ?? row.carrier ?? '—';
-
-    const columnCount = canPrint ? 8 : 7;
-
-    return (
-        <>
-            <StatStrip columns={4}>
-                <StatCard
-                    label="Expected"
-                    value={stats.expected}
-                    hint="Approved, awaiting dispatch"
-                    icon={ClipboardList}
-                    tone="primary"
-                />
-                <StatCard
-                    label="Inbound"
-                    value={stats.inbound}
-                    hint={
-                        stats.overdue > 0
-                            ? `${stats.units} units · ${stats.overdue} overdue`
-                            : `${stats.units} units on the road`
-                    }
-                    icon={Truck}
-                    tone={stats.overdue > 0 ? 'danger' : 'warning'}
-                />
-                <StatCard
-                    label="Received"
-                    value={stats.received}
-                    hint="Landed in this window"
-                    icon={CheckCircle2}
-                    tone="success"
-                />
-                <StatCard
-                    label="Denied / cancelled"
-                    value={stats.denied}
-                    hint="Never made it here"
-                    icon={SkipForward}
-                    tone={stats.denied > 0 ? 'danger' : 'neutral'}
-                />
-            </StatStrip>
-
-            <section className="overflow-hidden rounded-xl border border-border bg-card shadow-xs">
-                <div className="flex flex-col gap-3 border-b border-border px-4 py-3.5">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div>
-                            <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                                <ArrowLeftRight className="h-4 w-4 text-primary" />
-                                Incoming transfers
-                            </h2>
-                            <p className="mt-0.5 text-[11.5px] text-muted-foreground">
-                                Transfers other branches approved for{' '}
-                                {branchName} stay on the register — expected,
-                                inbound, received or denied. Window defaults to
-                                this month.
-                            </p>
-                        </div>
-                        <p className="text-[11.5px] text-muted-foreground">
-                            {list.total === 0
-                                ? 'No rows'
-                                : `Showing ${list.from}–${list.to} of ${list.total}`}
-                        </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                        <SearchField
-                            value={search}
-                            onChange={setSearch}
-                            placeholder="Search reference, source or vehicle"
-                        />
-                        <div className="-mx-1 flex items-center gap-0.5 overflow-x-auto rounded-lg border border-border bg-muted/40 p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                            {chips.map((entry) => (
-                                <button
-                                    key={entry.id || 'all'}
-                                    type="button"
-                                    onClick={() => visit({ status: entry.id })}
-                                    className={`flex shrink-0 items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors ${
-                                        (status ?? '') === entry.id
-                                            ? 'bg-card text-primary shadow-xs'
-                                            : 'text-muted-foreground hover:text-foreground'
-                                    }`}
-                                >
-                                    {entry.label}
-                                    <span className="tabular-nums opacity-60">
-                                        {entry.count}
-                                    </span>
-                                </button>
-                            ))}
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                            <label className="flex h-9 flex-1 items-center gap-1.5 rounded-lg border border-input bg-background px-2 sm:flex-none">
-                                <span className="text-[9.5px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
-                                    From
-                                </span>
-                                <input
-                                    type="date"
-                                    value={fromDate}
-                                    max={toDate || undefined}
-                                    onChange={(event) => {
-                                        setFromDate(event.target.value);
-                                        visit({ from: event.target.value });
-                                    }}
-                                    className="min-w-0 flex-1 bg-transparent text-[12px] text-foreground [color-scheme:light] outline-none sm:w-[118px] sm:flex-none dark:[color-scheme:dark]"
-                                    aria-label="Show transfers scheduled from this date"
-                                />
-                            </label>
-                            <span className="text-[11px] text-muted-foreground/70">
-                                →
-                            </span>
-                            <label className="flex h-9 flex-1 items-center gap-1.5 rounded-lg border border-input bg-background px-2 sm:flex-none">
-                                <span className="text-[9.5px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
-                                    To
-                                </span>
-                                <input
-                                    type="date"
-                                    value={toDate}
-                                    min={fromDate || undefined}
-                                    onChange={(event) => {
-                                        setToDate(event.target.value);
-                                        visit({ to: event.target.value });
-                                    }}
-                                    className="min-w-0 flex-1 bg-transparent text-[12px] text-foreground [color-scheme:light] outline-none sm:w-[118px] sm:flex-none dark:[color-scheme:dark]"
-                                    aria-label="Show transfers scheduled up to this date"
-                                />
-                            </label>
-                            {dated && (
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        setFromDate('');
-                                        setToDate('');
-                                        visit({ from: '', to: '' });
-                                    }}
-                                    className="text-[11.5px] font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-                                >
-                                    Clear
-                                </button>
-                            )}
-                        </div>
-                        {canPrint && selected.length > 0 && (
-                            <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                className="h-8 gap-1"
-                                onClick={printSelected}
-                            >
-                                <Printer className="h-3.5 w-3.5" /> Print
-                                selected ({selected.length})
-                            </Button>
-                        )}
-                    </div>
-                </div>
-
-                <div className="overflow-x-auto">
-                    <table className="hidden w-full text-[12.5px] md:table">
-                        <thead>
-                            <tr className="border-b border-border text-left text-[10px] tracking-[0.1em] text-muted-foreground uppercase">
-                                {canPrint && (
-                                    <th className="w-8 px-3 py-2">
-                                        <Checkbox
-                                            checked={allSelected}
-                                            onCheckedChange={toggleAll}
-                                            aria-label="Select all transfers"
-                                        />
-                                    </th>
-                                )}
-                                <th className="px-4 py-2">Reference</th>
-                                <th className="px-3 py-2">From</th>
-                                <th className="px-3 py-2">Status</th>
-                                <th className="px-3 py-2">Expected</th>
-                                <th className="px-3 py-2 text-right">Units</th>
-                                <th className="px-3 py-2">Transport</th>
-                                <th className="px-4 py-2 text-right">Action</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-border">
-                            {rows.length === 0 ? (
-                                <tr>
-                                    <td
-                                        colSpan={columnCount}
-                                        className="px-4 py-10 text-center text-[12px] text-muted-foreground"
-                                    >
-                                        {list.total === 0
-                                            ? 'No incoming transfers in this window.'
-                                            : 'Nothing matches this search or status.'}
-                                    </td>
-                                </tr>
-                            ) : (
-                                rows.map((row) => (
-                                    <tr
-                                        key={row.id}
-                                        onClick={() => setDetail(row)}
-                                        className="cursor-pointer transition-colors hover:bg-muted/40"
-                                    >
-                                        {canPrint && (
-                                            <td
-                                                className="px-3 py-2.5"
-                                                onClick={(event) =>
-                                                    event.stopPropagation()
-                                                }
-                                            >
-                                                <Checkbox
-                                                    checked={selected.includes(
-                                                        row.id,
-                                                    )}
-                                                    onCheckedChange={() =>
-                                                        toggleSelected(row.id)
-                                                    }
-                                                    aria-label={`Select ${row.reference}`}
-                                                />
-                                            </td>
-                                        )}
-                                        <td className="px-4 py-2.5">
-                                            <p className="font-medium text-foreground">
-                                                {row.reference}
-                                            </p>
-                                            <p className="text-[10.5px] text-muted-foreground">
-                                                {row.items_count} line
-                                                {row.items_count === 1
-                                                    ? ''
-                                                    : 's'}
-                                            </p>
-                                        </td>
-                                        <td className="px-3 py-2.5">
-                                            <p className="text-foreground">
-                                                {row.source}
-                                            </p>
-                                            {row.source_code && (
-                                                <p className="text-[10.5px] text-muted-foreground">
-                                                    {row.source_code}
-                                                </p>
-                                            )}
-                                        </td>
-                                        <td className="px-3 py-2.5">
-                                            <Badge
-                                                variant={
-                                                    statusMeta(row).variant
-                                                }
-                                                className={
-                                                    statusMeta(row).className
-                                                }
-                                            >
-                                                {statusMeta(row).label}
-                                            </Badge>
-                                        </td>
-                                        <td className="px-3 py-2.5">
-                                            <span
-                                                className={
-                                                    row.overdue
-                                                        ? 'font-medium text-destructive'
-                                                        : 'text-foreground'
-                                                }
-                                            >
-                                                {formatDate(row.scheduled)}
-                                            </span>
-                                            {row.overdue && (
-                                                <span className="ml-1.5 text-[10.5px] text-destructive">
-                                                    {row.days}d late
-                                                </span>
-                                            )}
-                                        </td>
-                                        <td className="px-3 py-2.5 text-right tabular-nums">
-                                            {row.units}
-                                        </td>
-                                        <td className="px-3 py-2.5">
-                                            <p className="text-foreground">
-                                                {transport(row)}
-                                            </p>
-                                            {row.driver && (
-                                                <p className="text-[10.5px] text-muted-foreground">
-                                                    {row.driver}
-                                                </p>
-                                            )}
-                                        </td>
-                                        <td className="px-4 py-2.5">
-                                            <div className="flex items-center justify-end gap-2">
-                                                {canReceive &&
-                                                    row.status === 'sent' && (
-                                                        <Button
-                                                            type="button"
-                                                            size="sm"
-                                                            className="h-7 text-[11.5px]"
-                                                            onClick={(
-                                                                event,
-                                                            ) => {
-                                                                event.stopPropagation();
-                                                                setTarget(row);
-                                                            }}
-                                                        >
-                                                            Receive
-                                                        </Button>
-                                                    )}
-                                                {canPrint && (
-                                                    <Button
-                                                        type="button"
-                                                        size="icon"
-                                                        variant="ghost"
-                                                        className="h-7 w-7"
-                                                        title={`Print ${row.reference}`}
-                                                        onClick={(event) => {
-                                                            event.stopPropagation();
-                                                            printOne(row.id);
-                                                        }}
-                                                    >
-                                                        <Printer className="h-3.5 w-3.5" />
-                                                    </Button>
-                                                )}
-                                                <Button
-                                                    type="button"
-                                                    size="sm"
-                                                    variant="ghost"
-                                                    className="h-7 text-[11.5px]"
-                                                    onClick={(event) => {
-                                                        event.stopPropagation();
-                                                        setDetail(row);
-                                                    }}
-                                                >
-                                                    Open
-                                                </Button>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                ))
-                            )}
-                        </tbody>
-                    </table>
-
-                    <ul className="divide-y divide-border md:hidden">
-                        {rows.length === 0 ? (
-                            <li className="px-4 py-8 text-center text-[12px] text-muted-foreground">
-                                {list.total === 0
-                                    ? 'No incoming transfers in this window.'
-                                    : 'Nothing matches this search or status.'}
-                            </li>
-                        ) : (
-                            rows.map((row) => (
-                                <li
-                                    key={row.id}
-                                    className="px-4 py-3"
-                                    onClick={() => setDetail(row)}
-                                >
-                                    <div className="flex items-start justify-between gap-2">
-                                        <div className="min-w-0">
-                                            <p className="truncate text-[12.5px] font-medium text-foreground">
-                                                {row.reference}
-                                            </p>
-                                            <p className="truncate text-[11px] text-muted-foreground">
-                                                from {row.source} · {row.units}{' '}
-                                                unit
-                                                {row.units === 1 ? '' : 's'}
-                                            </p>
-                                        </div>
-                                        <div className="flex shrink-0 items-center gap-1.5">
-                                            {row.overdue &&
-                                            row.status === 'sent' ? (
-                                                <Badge variant="destructive">
-                                                    {row.days}d late
-                                                </Badge>
-                                            ) : (
-                                                <Badge
-                                                    variant={
-                                                        statusMeta(row).variant
-                                                    }
-                                                    className={
-                                                        statusMeta(row)
-                                                            .className
-                                                    }
-                                                >
-                                                    {statusMeta(row).label}
-                                                </Badge>
-                                            )}
-                                        </div>
-                                    </div>
-                                    <div className="mt-1.5 flex items-center justify-between gap-2 text-[11.5px]">
-                                        <span className="text-muted-foreground">
-                                            {formatDate(row.scheduled)} ·{' '}
-                                            {transport(row)}
-                                        </span>
-                                        {canReceive &&
-                                            row.status === 'sent' && (
-                                                <button
-                                                    type="button"
-                                                    onClick={(event) => {
-                                                        event.stopPropagation();
-                                                        setTarget(row);
-                                                    }}
-                                                    className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
-                                                >
-                                                    <Truck className="h-3 w-3" />
-                                                    Receive
-                                                </button>
-                                            )}
-                                    </div>
-                                </li>
-                            ))
-                        )}
-                    </ul>
-                </div>
-
-                {list.last_page > 1 && (
-                    <div className="flex items-center justify-between border-t border-border px-4 py-2.5">
-                        <PagerLink link={list.links[0]} label="Previous" />
-                        <p className="text-[11.5px] text-muted-foreground">
-                            Page {list.current_page} of {list.last_page}
-                        </p>
-                        <PagerLink
-                            link={list.links[list.links.length - 1]}
-                            label="Next"
-                        />
-                    </div>
-                )}
-            </section>
-
-            <Dialog
-                open={detail !== null}
-                onOpenChange={(open) => !open && setDetail(null)}
-            >
-                <DialogContent className="gap-0 p-0 sm:max-w-[620px]">
-                    <DialogHeader className="border-b border-border px-5 py-4">
-                        <div className="flex flex-wrap items-center gap-2 pr-8">
-                            <DialogTitle className="text-[15px]">
-                                {detail?.reference}
-                            </DialogTitle>
-                            {detail && (
-                                <Badge
-                                    variant={statusMeta(detail).variant}
-                                    className={statusMeta(detail).className}
-                                >
-                                    {statusMeta(detail).label}
-                                </Badge>
-                            )}
-                            {detail?.overdue && detail.status === 'sent' && (
-                                <Badge variant="destructive">
-                                    {detail.days}d late
-                                </Badge>
-                            )}
-                        </div>
-                        <DialogDescription className="text-[12px]">
-                            {detail?.source} → {branchName} — expected{' '}
-                            {formatDate(detail?.scheduled ?? null)}
-                        </DialogDescription>
-                    </DialogHeader>
-
-                    <div className="max-h-[64vh] space-y-4 overflow-y-auto px-5 py-4">
-                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                            <MetaTile
-                                label="Units"
-                                value={String(detail?.units ?? 0)}
-                            />
-                            <MetaTile
-                                label="Lines"
-                                value={String(detail?.items_count ?? 0)}
-                            />
-                            <MetaTile
-                                label="Approved"
-                                value={formatDate(detail?.approved_at ?? null)}
-                            />
-                            <MetaTile
-                                label="Received"
-                                value={formatDate(detail?.received_at ?? null)}
-                            />
-                        </div>
-
-                        <div className="rounded-lg border border-border">
-                            <div className="flex items-center justify-between border-b border-border bg-muted/30 px-3 py-2 text-[10px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
-                                <span>Transfer lines</span>
-                                <span>
-                                    {detail?.vehicle ??
-                                        detail?.carrier ??
-                                        'Transport TBD'}
-                                </span>
-                            </div>
-                            <table className="w-full text-[12px]">
-                                <tbody className="divide-y divide-border">
-                                    {detail?.items.map((item) => (
-                                        <tr key={item.id}>
-                                            <td className="px-3 py-2 text-foreground">
-                                                {item.product}
-                                                {item.sku && (
-                                                    <span className="ml-1.5 text-[10.5px] text-muted-foreground">
-                                                        {item.sku}
-                                                    </span>
-                                                )}
-                                            </td>
-                                            <td className="px-3 py-2 text-right font-medium tabular-nums">
-                                                {item.quantity}
-                                            </td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
-
-                        {detail?.received_by && (
-                            <p className="text-[11.5px] text-muted-foreground">
-                                Received by{' '}
-                                <span className="font-medium text-foreground">
-                                    {detail.received_by}
-                                </span>
-                            </p>
-                        )}
-
-                        {detail?.notes && (
-                            <div className="rounded-lg border border-border bg-muted/20 px-3 py-2 text-[12px] text-muted-foreground">
-                                {detail.notes}
-                            </div>
-                        )}
-                    </div>
-
-                    <DialogFooter className="border-t border-border px-5 py-3">
-                        {canPrint && detail && (
-                            <Button
-                                type="button"
-                                variant="outline"
-                                className="gap-1"
-                                onClick={() => printOne(detail.id)}
-                            >
-                                <Printer className="h-3.5 w-3.5" /> Print note
-                            </Button>
-                        )}
-                        {canReceive && detail?.status === 'sent' && (
-                            <Button
-                                type="button"
-                                onClick={() => setTarget(detail)}
-                            >
-                                Receive transfer
-                            </Button>
-                        )}
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            onClick={() => setDetail(null)}
-                        >
-                            Close
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
-
-            <ConfirmDialog
-                open={target !== null}
-                onOpenChange={(open) => !open && setTarget(null)}
-                title={`Receive ${target?.reference ?? 'this transfer'}?`}
-                description={`${target?.units ?? 0} unit(s) from ${target?.source ?? 'the source branch'} will be added to ${branchName} stock and the ledger. Putaway opens right after.`}
-                confirmLabel="Receive transfer"
-                processing={receiving}
-                onConfirm={receive}
-            />
         </>
     );
 }

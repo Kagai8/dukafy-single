@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\DB;
 
 class AuditSalesMargins extends Command
 {
-    protected $signature = 'finance:audit-margins {--branch= : Filter by branch ID}';
+    protected $signature = 'finance:audit-margins';
 
     protected $description = 'Analyze sales items to detect low or negative profit margins';
 
@@ -22,10 +22,6 @@ class AuditSalesMargins extends Command
                 'products.buying_price',
                 DB::raw('(sale_items.unit_price - products.buying_price) as margin')
             );
-
-        if ($this->option('branch')) {
-            $query->whereHas('sale', fn ($q) => $q->where('branch_id', $this->option('branch')));
-        }
 
         $lowMargins = $query->whereRaw('sale_items.unit_price <= products.buying_price')->get();
 

@@ -45,8 +45,8 @@ interface Role {
     name: string; // Slug/Key (Spatie uses this)
     description: string | null;
     is_active?: boolean;
-    // 🟢 NEW: Branch Access Flag
-    all_branch_access: boolean; // Must be defined for the form to populate
+    // 🟢 Full Store Access Flag
+    full_store_access: boolean; // Must be defined for the form to populate
     created_at: string;
     permissions_ids: string[]; // Array of permission names (slugs) attached
     user_count: number; // For delete safety check
@@ -57,8 +57,8 @@ interface RoleForm {
     name: string;
     description: string;
     is_active: boolean;
-    // 🟢 NEW: Branch Access Flag for Form
-    all_branch_access: boolean;
+    // 🟢 Full Store Access Flag for Form
+    full_store_access: boolean;
     permissions: string[]; // Array of selected permission slugs
     _method?: 'POST' | 'PUT';
 }
@@ -93,7 +93,7 @@ interface IndexProps {
     stats: {
         total: number;
         active: number;
-        all_branches: number;
+        full_store: number;
         assigned_users: number;
     };
 }
@@ -135,8 +135,8 @@ export default function Index({
             name: '',
             description: '',
             is_active: true,
-            // 🟢 NEW: Initialize all_branch_access
-            all_branch_access: false,
+            // 🟢 NEW: Initialize full_store_access
+            full_store_access: false,
             permissions: [],
         });
 
@@ -199,12 +199,12 @@ export default function Index({
         {
             type: 'select',
             key: 'access',
-            label: 'Branch access',
+            label: 'Store access',
             placeholder: 'Any access',
             options: [
                 { label: 'Any access', value: '' },
-                { label: 'All branches', value: 'all_branches' },
-                { label: 'Single branch', value: 'scoped' },
+                { label: 'Full store access', value: 'full_store' },
+                { label: 'Store-scoped', value: 'scoped' },
             ],
         },
         {
@@ -229,14 +229,14 @@ export default function Index({
 
     const rolePresets: { name: string; query: Record<string, string> }[] = [
         { name: 'Active roles', query: { status: 'active' } },
-        { name: 'All-branch access', query: { access: 'all_branches' } },
-        { name: 'Single-branch roles', query: { access: 'scoped' } },
+        { name: 'Full store access', query: { access: 'full_store' } },
+        { name: 'Scoped roles', query: { access: 'scoped' } },
     ];
 
     // 🟢 Centralized Data Handler (Handles permissions array and slug generation)
     const handleSetData = (key: string, value: any) => {
-        // 🟢 NEW/FIXED: Handle all_branch_access boolean conversion (for checkboxes/toggles)
-        if (key === 'is_active' || key === 'all_branch_access') {
+        // 🟢 NEW/FIXED: Handle full_store_access boolean conversion (for checkboxes/toggles)
+        if (key === 'is_active' || key === 'full_store_access') {
             setData(key, Boolean(value));
         } else if (key === 'permissions') {
             // Handle array update from grouped-checkboxes
@@ -278,8 +278,8 @@ export default function Index({
             name: role.name,
             description: role.description || '',
             is_active: Boolean(role.is_active ?? true),
-            // 🟢 NEW/FIXED: Populate all_branch_access from the role object (safe default to false)
-            all_branch_access: Boolean(role.all_branch_access ?? false),
+            // 🟢 NEW/FIXED: Populate full_store_access from the role object (safe default to false)
+            full_store_access: Boolean(role.full_store_access ?? false),
             permissions: role.permissions_ids || [],
             _method: m === 'edit' ? 'PUT' : undefined,
         } as RoleForm);
@@ -512,7 +512,7 @@ export default function Index({
                     title="Roles"
                     count={totalCount}
                     crumbs={breadcrumbs}
-                    description="Roles bundle permissions for a job — cashier, branch manager, accountant. Assign a role once and every user in it gets the right access."
+                    description="Roles bundle permissions for a job — cashier, store manager, accountant. Assign a role once and every user in it gets the right access."
                     actions={
                         <SimpleModalForm
                             // CRITICAL: Key to force component reset on open/edit
@@ -573,9 +573,9 @@ export default function Index({
                         tone="success"
                     />
                     <StatCard
-                        label="All-branch access"
-                        value={stats.all_branches.toLocaleString()}
-                        hint="See every branch at once"
+                        label="Full store access"
+                        value={stats.full_store.toLocaleString()}
+                        hint="See the whole store at once"
                         icon={Globe2}
                         tone="info"
                     />
@@ -653,7 +653,7 @@ export default function Index({
                 open={filterDrawerOpen}
                 onOpenChange={setFilterDrawerOpen}
                 title="Filter roles"
-                description="Show roles by status, branch access or when they were created."
+                description="Show roles by status, store access or when they were created."
                 fields={filterFields}
                 value={drawerValues}
                 onApply={handleApplyFilters}

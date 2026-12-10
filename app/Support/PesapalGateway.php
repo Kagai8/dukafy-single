@@ -2,8 +2,8 @@
 
 namespace App\Support;
 
-use App\Models\BranchPaymentSetting;
 use App\Models\PaymentAttempt;
+use App\Models\PaymentSetting;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -18,10 +18,9 @@ class PesapalGateway
 {
     public const PROVIDER = 'pesapal';
 
-    public static function settingFor(int $branchId): ?BranchPaymentSetting
+    public static function settingFor(): ?PaymentSetting
     {
-        $setting = BranchPaymentSetting::query()
-            ->where('branch_id', $branchId)
+        $setting = PaymentSetting::query()
             ->where('method', 'card')
             ->where('is_active', true)
             ->first();
@@ -29,7 +28,7 @@ class PesapalGateway
         return $setting?->isPesapal() ? $setting : null;
     }
 
-    public static function token(BranchPaymentSetting $setting): ?string
+    public static function token(PaymentSetting $setting): ?string
     {
         $credentials = $setting->credentials;
 
@@ -58,7 +57,7 @@ class PesapalGateway
         });
     }
 
-    public static function ipnId(BranchPaymentSetting $setting): ?string
+    public static function ipnId(PaymentSetting $setting): ?string
     {
         $key = 'pesapal.ipn.'.$setting->id.'.'.($setting->updated_at?->timestamp ?? 0);
 
@@ -102,7 +101,7 @@ class PesapalGateway
      * hosted-page URL the till sends the customer to.
      */
     public static function initiate(
-        BranchPaymentSetting $setting,
+        PaymentSetting $setting,
         float $amount,
         string $reference,
         ?string $description = null,
@@ -143,8 +142,7 @@ class PesapalGateway
         ];
 
         $attempt = PaymentAttempt::create([
-            'branch_id' => $setting->branch_id,
-            'branch_payment_setting_id' => $setting->id,
+            'payment_setting_id' => $setting->id,
             'method' => 'card',
             'provider' => self::PROVIDER,
             'amount' => round($amount, 2),
@@ -194,7 +192,7 @@ class PesapalGateway
             return $attempt;
         }
 
-        $setting = BranchPaymentSetting::find($attempt->branch_payment_setting_id);
+        $setting = PaymentSetting::find($attempt->payment_setting_id);
 
         if (! $setting?->isPesapal()) {
             return $attempt;
@@ -256,17 +254,16 @@ class PesapalGateway
 
     /**
      * Single-use claim at checkout: one confirmed card payment settles exactly
-     * one sale, invoice or debt repayment in this branch.
+     * one sale, invoice or debt repayment in the store.
      */
-    public static function claim(int $branchId, ?string $reference, float $amount): ?PaymentAttempt
+    public static function claim(?string $reference, float $amount): ?PaymentAttempt
     {
         if ($reference === null || trim($reference) === '') {
             return null;
         }
 
-        return DB::transaction(function () use ($branchId, $reference, $amount) {
+        return DB::transaction(function () use ($reference, $amount) {
             $attempt = PaymentAttempt::query()
-                ->where('branch_id', $branchId)
                 ->where('method', 'card')
                 ->where('provider', self::PROVIDER)
                 ->where('reference', $reference)

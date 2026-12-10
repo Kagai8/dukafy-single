@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  *
  * Quantity is expressed in the component's base stock unit, the same unit the
  * stock ledger counts in. Selling one parent deducts quantity * parentQty from
- * the component's branch stock.
+ * the component's stock.
  */
 class ProductComponent extends Model
 {

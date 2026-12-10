@@ -13,6 +13,7 @@ import ComplexTable from '@/components/complex-table';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { toast } from '@/components/custom-toast';
 import FinanceModalForm from '@/components/finance-modal-form';
+import InputError from '@/components/input-error';
 import {
     FilterDrawer,
     type FilterField,
@@ -24,7 +25,19 @@ import { PageHeader } from '@/components/page-header';
 import { PaymentModal } from '@/components/payment-modal';
 import { StatCard, StatStrip } from '@/components/stat-strip';
 import { SuccessSheet } from '@/components/success-sheet';
+import { Button } from '@/components/ui/button';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import Pagination from '@/components/ui/pagination';
+import { Textarea } from '@/components/ui/textarea';
 import { formatMoney } from '@/lib/format';
 import {
     FALLBACK_TAX_SETTINGS,
@@ -52,7 +65,6 @@ interface Invoice {
     due_date: string | null;
     customer_id: number;
     customer_name: string;
-    branch_name: string;
     user_name: string;
     total_amount: number;
     paid_amount: number;
@@ -61,6 +73,12 @@ interface Invoice {
     payment_status: 'unpaid' | 'partial' | 'paid';
     payment_arrangement: 'full' | 'partial';
     notes: string | null;
+    walk_in?: boolean;
+    delivery?: {
+        id: number;
+        number: string;
+        status: string;
+    } | null;
 
     // Audit Fields
     voided_at?: string;
@@ -78,17 +96,6 @@ interface Invoice {
         price_category: 'retail' | 'wholesale' | 'special' | 'manual' | 'offer';
     }>;
     customer_credit_limit?: number;
-}
-
-interface UserContext {
-    branch_id: number | null;
-    is_global_user: boolean;
-}
-
-interface PagePropsWithConfig extends IndexProps {
-    inventoryConfig: {
-        userContext: UserContext | null;
-    };
 }
 
 interface InvoiceForm {
@@ -137,7 +144,7 @@ interface LookupData {
         special_price: number;
         tax_class?: string | null;
     }>;
-    productStocks: Record<string, Record<string, number>>;
+    productStocks: Record<string, number>;
 }
 
 // 🟢 Stats Interface
@@ -170,9 +177,6 @@ export default function Index({
     tax = FALLBACK_TAX_SETTINGS,
     taxClasses = [],
 }: IndexProps) {
-    const { inventoryConfig } = usePage<PagePropsWithConfig>().props;
-    const currentUserContext = inventoryConfig?.userContext || null;
-
     const { flash } = usePage<{
         flash?: { success?: string; error?: string };
     }>().props;
@@ -217,6 +221,16 @@ export default function Index({
     );
 
     const [showRefundModal, setShowRefundModal] = useState(false);
+    const [showDeliveryModal, setShowDeliveryModal] = useState(false);
+    const [invoiceForDelivery, setInvoiceForDelivery] =
+        useState<Invoice | null>(null);
+    const deliveryForm = useForm({
+        address: '',
+        contact_name: '',
+        contact_phone: '',
+        scheduled_for: '',
+        notes: '',
+    });
     const [invoiceToRefund, setInvoiceToRefund] = useState<Invoice | null>(
         null,
     );
@@ -308,7 +322,6 @@ export default function Index({
             paid_amount: invoice.paid_amount,
             balance_due: invoice.balance_due,
             ['user_name' as any]: invoice.user_name,
-            ['branch_name' as any]: invoice.branch_name,
             ['status' as any]: invoice.status,
             ['payment_status' as any]: invoice.payment_status,
             ['voided_at' as any]: (invoice as any).voided_at,
@@ -328,37 +341,10 @@ export default function Index({
         setModalOpen(false);
     };
 
-    const checkStockAvailability = (): boolean => {
-        const currentBranchId = currentUserContext?.branch_id;
-        if (!currentBranchId) return true;
-        const stockData = lookupData.productStocks;
-
-        for (const item of invoiceForm.data.items) {
-            const productId = String(item.product_id);
-            const currentStock =
-                stockData[productId]?.[String(currentBranchId)] ?? 0;
-
-            if (currentStock < item.quantity) {
-                const product = lookupData.products.find(
-                    (p) => String(p.id) === productId,
-                );
-                const productName = product
-                    ? product.name
-                    : `Product #${productId}`;
-                toast.error(
-                    `Insufficient stock for ${productName}. Available: ${currentStock}, Requested: ${item.quantity}`,
-                );
-                return false;
-            }
-        }
-        return true;
-    };
-
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
         if (invoiceForm.data.items.length === 0)
             return toast.error('Invoice must contain at least one item.');
-        if (!checkStockAvailability()) return;
 
         if (mode === 'edit' && selectedInvoice) {
             invoiceForm.put(route('invoices.update', selectedInvoice.id), {
@@ -400,6 +386,17 @@ export default function Index({
                 setInvoiceToRefund(invoice);
                 setShowRefundModal(true);
                 break;
+            case 'Deliver':
+                deliveryForm.setData({
+                    address: '',
+                    contact_name: invoice.customer_name ?? '',
+                    contact_phone: '',
+                    scheduled_for: '',
+                    notes: '',
+                });
+                setInvoiceForDelivery(invoice);
+                setShowDeliveryModal(true);
+                break;
             case 'Print Receipt':
                 window.open(
                     route('invoices.print-receipt', invoice.id),
@@ -430,6 +427,22 @@ export default function Index({
                 },
                 onError: (e: any) =>
                     toast.error(e.message || 'Failed to void invoice.'),
+            },
+        );
+    };
+
+    const submitDelivery = () => {
+        if (!invoiceForDelivery) return;
+
+        deliveryForm.post(
+            route('invoices.delivery.store', invoiceForDelivery.id),
+            {
+                preserveScroll: true,
+                onSuccess: () => {
+                    setShowDeliveryModal(false);
+                    setInvoiceForDelivery(null);
+                    deliveryForm.reset();
+                },
             },
         );
     };
@@ -737,7 +750,6 @@ export default function Index({
                                 }}
                                 mode={mode}
                                 extraData={extraDataForForm}
-                                currentUserContext={currentUserContext}
                                 addButton={InvoiceFormConfig.addButton}
                                 childrenPosition={0}
                             >
@@ -750,10 +762,6 @@ export default function Index({
                                         data={invoiceForm.data.items}
                                         onUpdate={handleItemUpdate}
                                         products={lookupData.products}
-                                        currentBranchId={
-                                            currentUserContext?.branch_id ||
-                                            null
-                                        }
                                         mode={mode}
                                         productStocks={lookupData.productStocks}
                                         tax={tax}
@@ -887,6 +895,143 @@ export default function Index({
                 }
                 onConfirm={confirmVoid}
             />
+
+            <Dialog
+                open={showDeliveryModal}
+                onOpenChange={(open) => {
+                    setShowDeliveryModal(open);
+                    if (!open) {
+                        setInvoiceForDelivery(null);
+                        deliveryForm.reset();
+                    }
+                }}
+            >
+                <DialogContent className="sm:max-w-lg">
+                    <DialogHeader>
+                        <DialogTitle>Deliver this invoice</DialogTitle>
+                        <DialogDescription>
+                            Stock already left the shelves when the invoice was
+                            posted. This creates a delivery load for picking,
+                            packing and dispatch.
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    <div className="grid gap-4">
+                        <div className="grid gap-1.5">
+                            <Label htmlFor="delivery-address">
+                                Delivery address
+                            </Label>
+                            <Textarea
+                                id="delivery-address"
+                                rows={2}
+                                value={deliveryForm.data.address}
+                                onChange={(e) =>
+                                    deliveryForm.setData(
+                                        'address',
+                                        e.target.value,
+                                    )
+                                }
+                                placeholder="Building, street, town"
+                            />
+                            <InputError message={deliveryForm.errors.address} />
+                        </div>
+                        <div className="grid gap-4 sm:grid-cols-2">
+                            <div className="grid gap-1.5">
+                                <Label htmlFor="delivery-contact">
+                                    Contact name
+                                </Label>
+                                <Input
+                                    id="delivery-contact"
+                                    value={deliveryForm.data.contact_name}
+                                    onChange={(e) =>
+                                        deliveryForm.setData(
+                                            'contact_name',
+                                            e.target.value,
+                                        )
+                                    }
+                                />
+                                <InputError
+                                    message={deliveryForm.errors.contact_name}
+                                />
+                            </div>
+                            <div className="grid gap-1.5">
+                                <Label htmlFor="delivery-phone">
+                                    Contact phone
+                                </Label>
+                                <Input
+                                    id="delivery-phone"
+                                    value={deliveryForm.data.contact_phone}
+                                    onChange={(e) =>
+                                        deliveryForm.setData(
+                                            'contact_phone',
+                                            e.target.value,
+                                        )
+                                    }
+                                />
+                                <InputError
+                                    message={deliveryForm.errors.contact_phone}
+                                />
+                            </div>
+                        </div>
+                        <div className="grid gap-1.5">
+                            <Label htmlFor="delivery-date">
+                                Deliver on (optional)
+                            </Label>
+                            <Input
+                                id="delivery-date"
+                                type="date"
+                                value={deliveryForm.data.scheduled_for}
+                                onChange={(e) =>
+                                    deliveryForm.setData(
+                                        'scheduled_for',
+                                        e.target.value,
+                                    )
+                                }
+                            />
+                            <InputError
+                                message={deliveryForm.errors.scheduled_for}
+                            />
+                        </div>
+                        <div className="grid gap-1.5">
+                            <Label htmlFor="delivery-notes">
+                                Loading note (optional)
+                            </Label>
+                            <Textarea
+                                id="delivery-notes"
+                                rows={2}
+                                value={deliveryForm.data.notes}
+                                onChange={(e) =>
+                                    deliveryForm.setData(
+                                        'notes',
+                                        e.target.value,
+                                    )
+                                }
+                                placeholder="Gate code, landmark, handling notes"
+                            />
+                            <InputError message={deliveryForm.errors.notes} />
+                        </div>
+                    </div>
+
+                    <DialogFooter>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => setShowDeliveryModal(false)}
+                        >
+                            Cancel
+                        </Button>
+                        <Button
+                            type="button"
+                            onClick={submitDelivery}
+                            disabled={deliveryForm.processing}
+                        >
+                            {deliveryForm.processing
+                                ? 'Creating load…'
+                                : 'Create delivery load'}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
 
             <ConfirmDialog
                 open={showRefundModal}

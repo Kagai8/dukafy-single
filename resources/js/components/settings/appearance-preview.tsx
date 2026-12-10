@@ -4,10 +4,10 @@ import {
     BarChart3,
     Bell,
     Box,
-    Store as Branch,
     Moon,
     Search,
     ShoppingBag,
+    Store,
     Sun,
     Users,
 } from 'lucide-react';
@@ -65,7 +65,7 @@ const navRows = [
     { label: 'Dashboard', icon: ShoppingBag, active: true },
     { label: 'Sales', icon: BarChart3 },
     { label: 'Products', icon: Box },
-    { label: 'Inventory', icon: Branch },
+    { label: 'Inventory', icon: Store },
     { label: 'Customers', icon: Users },
 ];
 

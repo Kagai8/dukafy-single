@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Branch;
 use App\Models\Product;
 use App\Models\Stock;
 use App\Models\StockLocationAllocation;
@@ -17,7 +16,7 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Zones, racks and bins for a branch, plus the putaway/release movements that
+ * Zones, racks and bins for the store, plus the putaway/release movements that
  * place stock into bins. Bin quantities are a finer layer above
  * `stocks.current_stock`; they can never exceed it.
  */
@@ -27,11 +26,9 @@ class WarehouseLocationController extends Controller
     {
         $data = $this->validated($request);
 
-        $branch = $this->entitledBranch($request, (int) $data['branch_id']);
-        $parent = $this->resolveParent($data, $branch, null);
+        $parent = $this->resolveParent($data, null);
 
         WarehouseLocation::create([
-            'branch_id' => $branch->id,
             'parent_id' => $parent?->id,
             'kind' => $data['kind'],
             'code' => trim($data['code']),
@@ -47,11 +44,9 @@ class WarehouseLocationController extends Controller
 
     public function update(Request $request, WarehouseLocation $warehouseLocation)
     {
-        $branch = $this->entitledBranch($request, (int) $warehouseLocation->branch_id);
-
         $data = $this->validated($request, $warehouseLocation);
 
-        $parent = $this->resolveParent($data, $branch, $warehouseLocation);
+        $parent = $this->resolveParent($data, $warehouseLocation);
 
         $capacity = $warehouseLocation->isBin() ? ($data['capacity'] ?? null) : null;
 
@@ -94,8 +89,6 @@ class WarehouseLocationController extends Controller
 
     public function destroy(Request $request, WarehouseLocation $warehouseLocation)
     {
-        $this->entitledBranch($request, (int) $warehouseLocation->branch_id);
-
         if ($warehouseLocation->children()->exists()) {
             return back()->with('error', 'Move or delete the racks and bins inside this location first.');
         }
@@ -112,22 +105,18 @@ class WarehouseLocationController extends Controller
     public function putaway(Request $request)
     {
         $data = $request->validate([
-            'branch_id' => ['required', 'integer'],
             'warehouse_location_id' => ['required', 'integer'],
             'product_id' => ['required', 'integer'],
             'quantity' => ['required', 'numeric', 'min:0.001'],
         ]);
 
-        $branch = $this->entitledBranch($request, (int) $data['branch_id']);
-
         $bin = WarehouseLocation::query()
-            ->where('branch_id', $branch->id)
             ->whereKey($data['warehouse_location_id'])
             ->where('kind', WarehouseLocation::KIND_BIN)
             ->first();
 
         if (! $bin) {
-            throw ValidationException::withMessages(['warehouse_location_id' => 'Pick a bin that belongs to this branch.']);
+            throw ValidationException::withMessages(['warehouse_location_id' => 'Pick a bin that exists.']);
         }
 
         if ($bin->is_quarantine) {
@@ -142,15 +131,14 @@ class WarehouseLocationController extends Controller
             Quantity::guardProduct($product, $quantity, 'quantity', $product->name);
         }
 
-        DB::transaction(function () use ($branch, $bin, $productId, $quantity) {
+        DB::transaction(function () use ($bin, $productId, $quantity) {
             $stock = Stock::withoutGlobalScopes()
-                ->where('branch_id', $branch->id)
                 ->where('product_id', $productId)
                 ->lockForUpdate()
                 ->first();
 
             $unassigned = $stock
-                ? max(0, Quantity::normalize((float) $stock->current_stock - BinAllocations::allocated($branch->id, $productId)))
+                ? max(0, Quantity::normalize((float) $stock->current_stock - BinAllocations::allocated($productId)))
                 : 0.0;
 
             if ($quantity > $unassigned + 0.0005) {
@@ -182,7 +170,6 @@ class WarehouseLocationController extends Controller
                 $allocation->increment('quantity', $quantity);
             } else {
                 StockLocationAllocation::create([
-                    'branch_id' => $branch->id,
                     'warehouse_location_id' => $lockedBin->id,
                     'product_id' => $productId,
                     'quantity' => $quantity,
@@ -191,7 +178,6 @@ class WarehouseLocationController extends Controller
 
             StockLedger::recordPlacement(
                 $productId,
-                $branch->id,
                 'in',
                 'Put away '.Quantity::format($quantity)." unit(s): unassigned → {$lockedBin->path()}",
             );
@@ -208,14 +194,11 @@ class WarehouseLocationController extends Controller
     public function putawayBatch(Request $request)
     {
         $data = $request->validate([
-            'branch_id' => ['required', 'integer'],
             'items' => ['required', 'array', 'min:1', 'max:100'],
             'items.*.warehouse_location_id' => ['required', 'integer'],
             'items.*.product_id' => ['required', 'integer'],
             'items.*.quantity' => ['required', 'numeric', 'min:0.001'],
         ]);
-
-        $branch = $this->entitledBranch($request, (int) $data['branch_id']);
 
         $items = collect($data['items']);
         $binIds = $items->pluck('warehouse_location_id')->unique()->values();
@@ -226,14 +209,13 @@ class WarehouseLocationController extends Controller
             ->keyBy('id');
 
         $bins = WarehouseLocation::query()
-            ->where('branch_id', $branch->id)
             ->whereIn('id', $binIds)
             ->where('kind', WarehouseLocation::KIND_BIN)
             ->get()
             ->keyBy('id');
 
         if ($bins->count() !== $binIds->count()) {
-            throw ValidationException::withMessages(['items' => 'Every item must target a bin of this branch.']);
+            throw ValidationException::withMessages(['items' => 'Every item must target an existing bin.']);
         }
 
         if ($bins->contains(fn (WarehouseLocation $bin) => $bin->is_quarantine)) {
@@ -242,7 +224,7 @@ class WarehouseLocationController extends Controller
 
         $placed = 0.0;
 
-        DB::transaction(function () use ($branch, $items, $products, &$placed) {
+        DB::transaction(function () use ($items, $products, &$placed) {
             foreach ($items->groupBy('product_id') as $productId => $lines) {
                 $productId = (int) $productId;
                 $requested = Quantity::normalize($lines->sum('quantity'));
@@ -253,13 +235,12 @@ class WarehouseLocationController extends Controller
                 }
 
                 $stock = Stock::withoutGlobalScopes()
-                    ->where('branch_id', $branch->id)
                     ->where('product_id', $productId)
                     ->lockForUpdate()
                     ->first();
 
                 $unassigned = $stock
-                    ? max(0, Quantity::normalize((float) $stock->current_stock - BinAllocations::allocated($branch->id, $productId)))
+                    ? max(0, Quantity::normalize((float) $stock->current_stock - BinAllocations::allocated($productId)))
                     : 0.0;
 
                 if ($requested > $unassigned + 0.0005) {
@@ -298,7 +279,6 @@ class WarehouseLocationController extends Controller
                         $allocation->increment('quantity', $quantity);
                     } else {
                         StockLocationAllocation::create([
-                            'branch_id' => $branch->id,
                             'warehouse_location_id' => $lockedBin->id,
                             'product_id' => $productId,
                             'quantity' => $quantity,
@@ -309,7 +289,6 @@ class WarehouseLocationController extends Controller
 
                     StockLedger::recordPlacement(
                         $productId,
-                        $branch->id,
                         'in',
                         'Put away '.Quantity::format($quantity)." unit(s): unassigned → {$lockedBin->path()}",
                     );
@@ -323,16 +302,12 @@ class WarehouseLocationController extends Controller
     public function release(Request $request)
     {
         $data = $request->validate([
-            'branch_id' => ['required', 'integer'],
             'allocation_id' => ['required', 'integer'],
             'quantity' => ['required', 'numeric', 'min:0.001'],
         ]);
 
-        $branch = $this->entitledBranch($request, (int) $data['branch_id']);
-
-        DB::transaction(function () use ($branch, $data) {
+        DB::transaction(function () use ($data) {
             $allocation = StockLocationAllocation::query()
-                ->where('branch_id', $branch->id)
                 ->whereKey($data['allocation_id'])
                 ->lockForUpdate()
                 ->first();
@@ -359,8 +334,7 @@ class WarehouseLocationController extends Controller
             $bin = WarehouseLocation::query()->whereKey($allocation->warehouse_location_id)->first();
 
             StockLedger::recordPlacement(
-                $allocation->product_id,
-                $branch->id,
+                (int) $allocation->product_id,
                 'out',
                 'Released '.Quantity::format($quantity).' unit(s): '.($bin?->path() ?? 'bin').' → unassigned',
             );
@@ -370,25 +344,22 @@ class WarehouseLocationController extends Controller
     }
 
     /**
-     * Relocate units already sitting in a bin to another bin of the same
-     * branch. Branch stock is untouched; the move is written to the ledger so
-     * it appears in the History tab.
+     * Relocate units already sitting in a bin to another bin. Store stock is
+     * untouched; the move is written to the ledger so it appears in the
+     * History tab.
      */
     public function move(Request $request)
     {
         $data = $request->validate([
-            'branch_id' => ['required', 'integer'],
             'allocation_id' => ['required', 'integer'],
             'warehouse_location_id' => ['required', 'integer'],
             'quantity' => ['required', 'numeric', 'min:0.001'],
         ]);
 
-        $branch = $this->entitledBranch($request, (int) $data['branch_id']);
         $quantity = Quantity::normalize($data['quantity']);
 
-        DB::transaction(function () use ($branch, $data, $quantity) {
+        DB::transaction(function () use ($data, $quantity) {
             $allocation = StockLocationAllocation::query()
-                ->where('branch_id', $branch->id)
                 ->whereKey($data['allocation_id'])
                 ->lockForUpdate()
                 ->first();
@@ -406,14 +377,13 @@ class WarehouseLocationController extends Controller
             }
 
             $destination = WarehouseLocation::query()
-                ->where('branch_id', $branch->id)
                 ->whereKey((int) $data['warehouse_location_id'])
                 ->where('kind', WarehouseLocation::KIND_BIN)
                 ->lockForUpdate()
                 ->first();
 
             if (! $destination) {
-                throw ValidationException::withMessages(['warehouse_location_id' => 'Pick a bin that belongs to this branch.']);
+                throw ValidationException::withMessages(['warehouse_location_id' => 'Pick a bin that exists.']);
             }
 
             if (! $destination->is_active) {
@@ -459,7 +429,6 @@ class WarehouseLocationController extends Controller
                 $target->increment('quantity', $quantity);
             } else {
                 StockLocationAllocation::create([
-                    'branch_id' => $branch->id,
                     'warehouse_location_id' => $destination->id,
                     'product_id' => $productId,
                     'quantity' => $quantity,
@@ -468,7 +437,6 @@ class WarehouseLocationController extends Controller
 
             StockLedger::recordPlacement(
                 $productId,
-                $branch->id,
                 'in',
                 'Moved '.Quantity::format($quantity).' unit(s): '.($source?->path() ?? 'bin')." → {$destination->path()}",
             );
@@ -482,8 +450,6 @@ class WarehouseLocationController extends Controller
      */
     protected function validated(Request $request, ?WarehouseLocation $location = null): array
     {
-        $branchId = $location?->branch_id ?? (int) $request->input('branch_id');
-
         // References are short shelf codes (A, R1, B-01); store them in one case
         // so "b-01" and "B-01" cannot become two different locations.
         $request->merge([
@@ -491,7 +457,6 @@ class WarehouseLocationController extends Controller
         ]);
 
         $data = $request->validate([
-            'branch_id' => $location ? ['nullable'] : ['required', 'integer'],
             'kind' => $location
                 ? ['nullable', Rule::in(WarehouseLocation::KINDS)]
                 : ['required', Rule::in(WarehouseLocation::KINDS)],
@@ -501,7 +466,6 @@ class WarehouseLocationController extends Controller
                 'string',
                 'max:40',
                 Rule::unique('warehouse_locations', 'code')
-                    ->where(fn ($query) => $query->where('branch_id', $branchId))
                     ->ignore($location?->id),
             ],
             'name' => ['nullable', 'string', 'max:255'],
@@ -514,45 +478,23 @@ class WarehouseLocationController extends Controller
         // Legacy rows may hold lowercase references; compare case-insensitively
         // so normalising on save never creates a near-duplicate.
         $duplicate = WarehouseLocation::query()
-            ->where('branch_id', $branchId)
             ->when($location?->id, fn ($query) => $query->whereKeyNot($location->id))
             ->whereRaw('UPPER(code) = ?', [$data['code']])
             ->exists();
 
         if ($duplicate) {
             throw ValidationException::withMessages([
-                'code' => 'That reference is already used in this branch.',
+                'code' => 'That reference is already used in this store.',
             ]);
         }
 
         return $data;
     }
 
-    protected function entitledBranch(Request $request, int $branchId): Branch
-    {
-        $query = Branch::query()
-            ->where('warehouse_pack', '!=', Branch::WAREHOUSE_PACK_NONE)
-            ->whereKey($branchId);
-
-        if (! $request->user()->isGlobal()) {
-            $query->whereKey($request->user()->branch_id ?? 0);
-        }
-
-        $branch = $query->first();
-
-        abort_unless(
-            $branch && $branch->hasWarehouseFeature('bins'),
-            403,
-            'Warehousing locations are not enabled for this branch.',
-        );
-
-        return $branch;
-    }
-
     /**
      * @param  array<string, mixed>  $data
      */
-    protected function resolveParent(array $data, Branch $branch, ?WarehouseLocation $location): ?WarehouseLocation
+    protected function resolveParent(array $data, ?WarehouseLocation $location): ?WarehouseLocation
     {
         $kind = $location?->kind ?? ($data['kind'] ?? null);
         $parentId = $data['parent_id'] ?? null;
@@ -571,13 +513,12 @@ class WarehouseLocationController extends Controller
             }
 
             $parent = WarehouseLocation::query()
-                ->where('branch_id', $branch->id)
                 ->whereKey($parentId)
                 ->where('kind', WarehouseLocation::KIND_ZONE)
                 ->first();
 
             if (! $parent) {
-                throw ValidationException::withMessages(['parent_id' => 'Pick a zone from this branch.']);
+                throw ValidationException::withMessages(['parent_id' => 'Pick an existing zone.']);
             }
 
             return $parent;
@@ -589,13 +530,12 @@ class WarehouseLocationController extends Controller
         }
 
         $parent = WarehouseLocation::query()
-            ->where('branch_id', $branch->id)
             ->whereKey($parentId)
             ->whereIn('kind', [WarehouseLocation::KIND_ZONE, WarehouseLocation::KIND_RACK])
             ->first();
 
         if (! $parent) {
-            throw ValidationException::withMessages(['parent_id' => 'Pick a zone or rack from this branch.']);
+            throw ValidationException::withMessages(['parent_id' => 'Pick an existing zone or rack.']);
         }
 
         if ($location && $parent->id === $location->id) {

@@ -35,9 +35,8 @@ class BarcodeSearchTest extends QaTestCase
             ->get(route('stocks.index', ['search' => self::BARCODE]))
             ->assertInertia(fn (Assert $page) => $page
                 ->component('stocks/index')
-                ->has('stocks.data', 2)
-                ->where('stocks.data.0.product.name', 'QA Widget A')
-                ->where('stocks.data.1.product.name', 'QA Widget A'));
+                ->has('stocks.data', 1)
+                ->where('stocks.data.0.product.name', 'QA Widget A'));
     }
 
     public function test_global_search_finds_a_product_by_barcode(): void

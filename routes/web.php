@@ -3,8 +3,6 @@
 use App\Http\Controllers\AdjustmentReasonController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 // Controllers
-use App\Http\Controllers\BranchController;
-use App\Http\Controllers\BranchPaymentSettingController;
 use App\Http\Controllers\BrandController;
 use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\CompanySettingController;
@@ -12,8 +10,8 @@ use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\CustomerReturnController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DebtController;
+use App\Http\Controllers\DeliveryController;
 use App\Http\Controllers\DiscountController;
-use App\Http\Controllers\DispatchPickPackController;
 use App\Http\Controllers\DockController;
 use App\Http\Controllers\DrawerController;
 use App\Http\Controllers\EcrTerminalController;
@@ -25,6 +23,7 @@ use App\Http\Controllers\InvoiceController;
 use App\Http\Controllers\MpesaController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PaymentController;
+use App\Http\Controllers\PaymentSettingController;
 use App\Http\Controllers\PaymentToCustomerController;
 use App\Http\Controllers\PermissionController;
 use App\Http\Controllers\PesapalController;
@@ -42,8 +41,6 @@ use App\Http\Controllers\StockAdjustmentController;
 use App\Http\Controllers\StockAdjustmentRequestController;
 use App\Http\Controllers\StockController;
 use App\Http\Controllers\StockCountController;
-use App\Http\Controllers\StockTransferController;
-use App\Http\Controllers\StockTransferItemController;
 use App\Http\Controllers\SupplierController;
 use App\Http\Controllers\SupplierDeliveryScheduleController;
 use App\Http\Controllers\SupplierReturnController;
@@ -70,13 +67,13 @@ Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthenticatedSessionController::class, 'create'])->name('login');
 });
 
-// MPESA Callback (public; the token identifies the branch setting). The legacy
+// MPESA Callback (public; the token identifies the payment setting). The legacy
 // path stays for callbacks registered before per-setting tokens existed.
 Route::post('/mpesa/callback/{token}', [MpesaController::class, 'callback']);
 Route::post('/mpesa/callback', [MpesaController::class, 'callback']);
 
 // Pesapal card: the customer's browser returns here after paying, and Pesapal
-// may also send an IPN. Both URLs carry the branch setting token.
+// may also send an IPN. Both URLs carry the payment setting token.
 Route::get('/card/pesapal/return/{token}', [PesapalController::class, 'returnPage']);
 Route::match(['get', 'post'], '/card/pesapal/ipn/{token}', [PesapalController::class, 'ipn']);
 
@@ -191,23 +188,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
             ->name('discounts.cancel');
     });
 
-    // Temporary: bookmarks and printed links still point at /stores.
-    Route::redirect('stores', 'branches');
-
-    // --- BRANCHES ---
-    Route::middleware(['permission:access-branches'])->group(function () {
-        Route::get('/branches/download-template', [BranchController::class, 'downloadTemplate'])->name('branches.download-template');
-        Route::post('/branches/import', [BranchController::class, 'import'])->name('branches.import');
-        Route::post('/branches/bulk-delete', [BranchController::class, 'bulkDelete'])->name('branches.bulk-delete');
-        Route::post('/branches/set-all-standard', [BranchController::class, 'setAllStandard'])->name('branches.set-all-standard');
-        Route::get('/branches/bulk-export-pdf', [BranchController::class, 'bulkExportPDF'])->name('branches.bulk-export-pdf');
-        Route::get('/branches/bulk-export-excel', [BranchController::class, 'bulkExportExcel'])->name('branches.bulk-export-excel');
-        Route::get('/branches/{branch}/export-pdf', [BranchController::class, 'exportSinglePdf'])->name('branches.export.pdf.single');
-        Route::get('/branches/{branch}/export-excel', [BranchController::class, 'exportSingleExcel'])->name('branches.export.excel.single');
-        // The UI edits branches in a modal; there is no separate create/show/edit screen.
-        Route::resource('branches', BranchController::class)->except(['create', 'show', 'edit']);
-    });
-
     // --- SUPPLIERS ---
     Route::middleware(['permission:access-suppliers'])->group(function () {
         Route::get('/suppliers/download-template', [SupplierController::class, 'downloadTemplate'])->name('suppliers.download-template');
@@ -251,15 +231,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     // --- WAREHOUSING BOARD ---
-    // Shared board for branches carrying a warehouse machinery pack; the
-    // per-tab features are enforced in WarehouseController.
-    Route::middleware(['permission:access-general-stock|access-stock-transfers|access-purchase-orders|access-supplier-returns|access-warehousing|access-cycle-counts|access-docks|access-tasks|book-dock-slots|manage-docks|manage-tasks|perform-tasks'])->group(function () {
+    // Shared warehousing board; the per-tab features are enforced in
+    // WarehouseController.
+    Route::middleware(['permission:access-general-stock|access-purchase-orders|access-supplier-returns|access-warehousing|access-cycle-counts|access-docks|access-tasks|book-dock-slots|manage-docks|manage-tasks|perform-tasks'])->group(function () {
         Route::get('warehousing/labels', [WarehouseController::class, 'labels'])->name('warehousing.labels');
         Route::get('warehousing', [WarehouseController::class, 'index'])->name('warehousing.index');
-    });
-
-    Route::middleware(['permission:access-warehousing|access-stock-transfers'])->group(function () {
-        Route::post('warehousing/transfers/{stock_transfer}/receive', [WarehouseController::class, 'receiveTransfer'])->name('warehousing.transfers.receive');
     });
 
     Route::middleware(['permission:manage-warehouse-locations'])->group(function () {
@@ -273,14 +249,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('warehousing/putaway/batch', [WarehouseLocationController::class, 'putawayBatch'])->name('warehousing.putaway.batch');
         Route::post('warehousing/putaway/release', [WarehouseLocationController::class, 'release'])->name('warehousing.putaway.release');
         Route::post('warehousing/putaway/move', [WarehouseLocationController::class, 'move'])->name('warehousing.putaway.move');
-    });
-
-    // Pick & pack for outbound loads. Evidence only — stock still leaves when
-    // the transfer is sent.
-    Route::middleware(['permission:perform-pick-pack'])->group(function () {
-        Route::post('warehousing/dispatch/{stockTransfer}/pick', [DispatchPickPackController::class, 'start'])->name('warehousing.dispatch.pick');
-        Route::post('warehousing/dispatch/{stockTransfer}/pick/confirm', [DispatchPickPackController::class, 'confirm'])->name('warehousing.dispatch.pick.confirm');
-        Route::post('warehousing/dispatch/{stockTransfer}/pack', [DispatchPickPackController::class, 'pack'])->name('warehousing.dispatch.pack');
     });
 
     Route::middleware(['permission:perform-cycle-counts'])->group(function () {
@@ -366,30 +334,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::delete('expenses/categories/{expenseCategory}', [ExpenseController::class, 'destroyCategory'])->name('expenses.categories.destroy');
     });
 
-    // --- STOCK TRANSFERS ---
-    Route::middleware(['permission:access-stock-transfers'])->group(function () {
-        Route::post('stock-transfers/{stock_transfer}/initiate', [StockTransferController::class, 'initiate'])->name('stock-transfers.initiate');
-        Route::post('stock-transfers/{stock_transfer}/approve', [StockTransferController::class, 'approve'])->name('stock-transfers.approve');
-        Route::post('stock-transfers/{stock_transfer}/reject', [StockTransferController::class, 'reject'])->name('stock-transfers.reject');
-        Route::post('stock-transfers/{stock_transfer}/send', [StockTransferController::class, 'send'])->name('stock-transfers.send');
-        Route::post('stock-transfers/{stock_transfer}/delivery-cost', [StockTransferController::class, 'updateDeliveryCost'])->name('stock-transfers.delivery-cost.update');
-        Route::post('stock-transfers/{stock_transfer}/receive', [StockTransferController::class, 'receive'])->name('stock-transfers.receive');
-        Route::get('stock-transfers/{stock_transfer}/export/pdf', [StockTransferController::class, 'exportSinglePdf'])->name('stock-transfers.export.pdf.single');
-        Route::get('stock-transfers/{stock_transfer}/export/excel', [StockTransferController::class, 'exportSingleExcel'])->name('stock-transfers.export.excel.single');
-        Route::post('stock-transfers/bulk-delete', [StockTransferController::class, 'bulkDelete'])->name('stock-transfers.bulk-delete');
-        Route::get('stock-transfers/bulk-export/pdf/{ids}', [StockTransferController::class, 'bulkExportPDF'])->name('stock-transfers.bulk-export.pdf');
-        Route::get('stock-transfers/bulk-export/excel/{ids}', [StockTransferController::class, 'bulkExportExcel'])->name('stock-transfers.bulk-export.excel');
-        // Transfers are created from a modal, so no separate create/show/edit screens.
-        Route::resource('stock-transfers', StockTransferController::class)->except(['create', 'show', 'edit']);
-    });
-
-    // --- STOCK TRANSFER ITEMS (Reporting) ---
-    Route::middleware(['permission:access-stock-transfer-reports'])->group(function () {
-        Route::get('stock-transfer-items', [StockTransferItemController::class, 'index'])->name('stock-transfer-items.index');
-        Route::get('stock-transfer-items/bulk-export-pdf', [StockTransferItemController::class, 'bulkExportPdf'])->name('stock-transfer-items.bulk-export-pdf');
-        Route::get('stock-transfer-items/bulk-export-excel', [StockTransferItemController::class, 'bulkExportExcel'])->name('stock-transfer-items.bulk-export-excel');
-    });
-
     // --- STOCK ADJUSTMENT REQUESTS ---
     Route::middleware(['permission:access-manual-adjustments'])->prefix('stock-adjustment-requests')->group(function () {
         Route::get('/', [StockAdjustmentRequestController::class, 'index'])->name('stock-adjustment-requests.index');
@@ -465,6 +409,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // --- INVOICES ---
     Route::middleware(['permission:access-invoices'])->group(function () {
         Route::post('invoices/{invoice}/post', [InvoiceController::class, 'post'])->name('invoices.post');
+        Route::post('invoices/{invoice}/delivery', [DeliveryController::class, 'storeForInvoice'])->name('invoices.delivery.store');
         Route::post('/invoices/{invoice}/void', [InvoiceController::class, 'void'])->name('invoices.void');
         Route::post('/invoices/{invoice}/payment', [InvoiceController::class, 'addPayment'])->name('invoices.payment');
         Route::post('/invoices/{invoice}/refund', [InvoiceController::class, 'refund'])->name('invoices.refund');
@@ -475,6 +420,18 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('invoices/bulk-export/pdf/{ids}', [InvoiceController::class, 'bulkExportPDF'])->name('invoices.bulk-export.pdf');
         Route::get('invoices/bulk-export/excel/{ids}', [InvoiceController::class, 'bulkExportExcel'])->name('invoices.bulk-export.excel');
         Route::resource('invoices', InvoiceController::class)->except(['create', 'edit']);
+    });
+
+    Route::middleware(['permission:access-warehousing|access-sales|access-invoices'])->group(function () {
+        Route::get('deliveries', [DeliveryController::class, 'index'])->name('deliveries.index');
+    });
+
+    Route::middleware(['permission:perform-pick-pack'])->group(function () {
+        Route::post('deliveries/{delivery}/pick', [DeliveryController::class, 'startPick'])->name('deliveries.pick');
+        Route::post('deliveries/{delivery}/pick/confirm', [DeliveryController::class, 'confirmPick'])->name('deliveries.pick.confirm');
+        Route::post('deliveries/{delivery}/pack', [DeliveryController::class, 'pack'])->name('deliveries.pack');
+        Route::put('deliveries/{delivery}/assign', [DeliveryController::class, 'assign'])->name('deliveries.assign');
+        Route::post('deliveries/{delivery}/deliver', [DeliveryController::class, 'deliver'])->name('deliveries.deliver');
     });
 
     // --- RETURNS ---
@@ -676,13 +633,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     // --- PAYMENT SETTINGS ---
     Route::middleware(['permission:access-payment-settings'])->group(function () {
-        Route::get('/settings/payments', [BranchPaymentSettingController::class, 'index'])->name('payment-settings.index');
-        Route::post('/settings/payments', [BranchPaymentSettingController::class, 'store'])->name('payment-settings.store');
-        Route::put('/settings/payments/{id}', [BranchPaymentSettingController::class, 'update'])->name('payment-settings.update');
-        Route::patch('/settings/payments/{id}/toggle', [BranchPaymentSettingController::class, 'toggleActive'])->name('payment-settings.toggle');
-        Route::post('/settings/payments/{id}/test', [BranchPaymentSettingController::class, 'test'])->name('payment-settings.test');
-        Route::post('/settings/payments/{id}/webhook', [BranchPaymentSettingController::class, 'rotateWebhook'])->name('payment-settings.webhook');
-        Route::delete('/settings/payments/{id}', [BranchPaymentSettingController::class, 'destroy'])->name('payment-settings.destroy');
+        Route::get('/settings/payments', [PaymentSettingController::class, 'index'])->name('payment-settings.index');
+        Route::post('/settings/payments', [PaymentSettingController::class, 'store'])->name('payment-settings.store');
+        Route::put('/settings/payments/{id}', [PaymentSettingController::class, 'update'])->name('payment-settings.update');
+        Route::patch('/settings/payments/{id}/toggle', [PaymentSettingController::class, 'toggleActive'])->name('payment-settings.toggle');
+        Route::post('/settings/payments/{id}/test', [PaymentSettingController::class, 'test'])->name('payment-settings.test');
+        Route::post('/settings/payments/{id}/webhook', [PaymentSettingController::class, 'rotateWebhook'])->name('payment-settings.webhook');
+        Route::delete('/settings/payments/{id}', [PaymentSettingController::class, 'destroy'])->name('payment-settings.destroy');
 
         Route::put('/settings/drawer', [DrawerController::class, 'updateSettings'])->name('payment-settings.drawer.update');
         Route::get('/settings/drawer/secret', [DrawerController::class, 'revealSecret'])->name('payment-settings.drawer.secret');

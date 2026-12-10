@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
+use Illuminate\Support\Carbon;
 
 /**
  * App\Models\SaleItem
@@ -19,11 +20,11 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
  * @property int $quantity
  * @property float $unit_price
  * @property float $total_price
- * @property \Illuminate\Support\Carbon|null $created_at
- * @property \Illuminate\Support\Carbon|null $updated_at
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
  * @property string $price_category
- * @property-read \App\Models\Product|null $product
- * @property-read \App\Models\Sale|null $sale
+ * @property-read Product|null $product
+ * @property-read Sale|null $sale
  *
  * @method static \Illuminate\Database\Eloquent\Builder<static> newModelQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static> newQuery()
@@ -75,7 +76,7 @@ class SaleItem extends Model
     // --- Relationships ---
 
     /**
-     * @return BelongsTo<\App\Models\Sale, $this>
+     * @return BelongsTo<Sale, $this>
      */
     public function sale(): BelongsTo
     {
@@ -83,7 +84,7 @@ class SaleItem extends Model
     }
 
     /**
-     * @return BelongsTo<\App\Models\Product, $this>
+     * @return BelongsTo<Product, $this>
      */
     public function product(): BelongsTo
     {
@@ -91,7 +92,7 @@ class SaleItem extends Model
     }
 
     /**
-     * @return MorphTo<\Illuminate\Database\Eloquent\Model, $this>
+     * @return MorphTo<Model, $this>
      */
     /**
      * Link back to the original draft item (InvoiceItem).

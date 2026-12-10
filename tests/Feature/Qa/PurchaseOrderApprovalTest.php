@@ -2,7 +2,7 @@
 
 namespace Tests\Feature\Qa;
 
-use App\Models\Branch;
+use App\Models\CompanySetting;
 use App\Models\PurchaseOrder;
 use App\Models\User;
 use App\Notifications\SystemAlert;
@@ -12,25 +12,25 @@ use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /**
- * QA: shop purchase orders wait for a permission holder before reaching the
- * supplier; warehouse branches order directly.
+ * QA: with the warehousing module switched off the store's purchase orders
+ * wait for a permission holder before reaching the supplier.
  */
 class PurchaseOrderApprovalTest extends QaTestCase
 {
-    protected function setUp(): void
+    /**
+     * A store without the warehousing module routes orders through approval.
+     */
+    private function requireApproval(): void
     {
-        parent::setUp();
-
-        $this->branch->forceFill(['receives_supplier_deliveries' => true])->save();
+        CompanySetting::setModule(CompanySetting::MODULE_WAREHOUSING, false);
     }
 
-    private function member(Branch $branch, array $permissions): User
+    private function member(array $permissions): User
     {
         $user = User::create([
             'name' => 'QA Buyer '.Str::random(4),
             'email' => 'qa.buyer.'.Str::lower(Str::random(6)).'@example.test',
             'password' => Hash::make('password'),
-            'branch_id' => $branch->id,
             'is_active' => true,
         ]);
 
@@ -39,11 +39,10 @@ class PurchaseOrderApprovalTest extends QaTestCase
         return $user;
     }
 
-    private function raiseShopOrder(User $user, bool $markOrdered = true): PurchaseOrder
+    private function raiseOrder(User $user, bool $markOrdered = true): PurchaseOrder
     {
         $this->actingAs($user)->post(route('purchase-orders.store'), [
             'supplier_id' => $this->supplier->id,
-            'branch_id' => $this->branch->id,
             'order_date' => now()->toDateString(),
             'mark_ordered' => $markOrdered,
             'items' => [
@@ -54,54 +53,46 @@ class PurchaseOrderApprovalTest extends QaTestCase
         return PurchaseOrder::withoutGlobalScopes()->latest('id')->firstOrFail();
     }
 
-    public function test_shop_order_without_an_approver_waits_for_approval(): void
+    public function test_order_without_an_approver_waits_for_approval(): void
     {
         Notification::fake();
+        $this->requireApproval();
 
-        $clerk = $this->member($this->branch, [
+        $clerk = $this->member([
             'access-purchase-orders',
             'create-purchase-order',
             'edit-purchase-order',
             'view-purchase-order',
         ]);
 
-        $po = $this->raiseShopOrder($clerk);
+        $po = $this->raiseOrder($clerk);
 
         $this->assertSame('pending_approval', $po->status);
         $this->assertNull($po->approved_by_id);
         Notification::assertSentTo($this->admin, SystemAlert::class);
     }
 
-    public function test_shop_order_raised_by_an_approver_goes_straight_out(): void
+    public function test_order_raised_by_an_approver_goes_straight_out(): void
     {
+        $this->requireApproval();
         $this->assertTrue($this->admin->can('approve-purchase-orders'));
 
-        $po = $this->raiseShopOrder($this->admin);
+        $po = $this->raiseOrder($this->admin);
 
         $this->assertSame('ordered', $po->status);
         $this->assertSame($this->admin->id, $po->approved_by_id);
     }
 
-    public function test_warehouse_order_still_skips_approval(): void
+    public function test_order_skips_approval_when_warehousing_is_on(): void
     {
-        $clerk = $this->member($this->warehouse, [
+        $clerk = $this->member([
             'access-purchase-orders',
             'create-purchase-order',
             'edit-purchase-order',
             'view-purchase-order',
         ]);
 
-        $this->actingAs($clerk)->post(route('purchase-orders.store'), [
-            'supplier_id' => $this->supplier->id,
-            'branch_id' => $this->warehouse->id,
-            'order_date' => now()->toDateString(),
-            'mark_ordered' => true,
-            'items' => [
-                ['product_id' => $this->productA->id, 'quantity' => 3, 'cost' => 60],
-            ],
-        ])->assertRedirect();
-
-        $po = PurchaseOrder::withoutGlobalScopes()->latest('id')->firstOrFail();
+        $po = $this->raiseOrder($clerk);
 
         $this->assertSame('ordered', $po->status);
         $this->assertSame($clerk->id, $po->approved_by_id);
@@ -109,13 +100,15 @@ class PurchaseOrderApprovalTest extends QaTestCase
 
     public function test_only_permission_holders_can_release_a_pending_order(): void
     {
-        $clerk = $this->member($this->branch, [
+        $this->requireApproval();
+
+        $clerk = $this->member([
             'access-purchase-orders',
             'create-purchase-order',
             'edit-purchase-order',
             'view-purchase-order',
         ]);
-        $po = $this->raiseShopOrder($clerk);
+        $po = $this->raiseOrder($clerk);
 
         $this->actingAs($clerk)
             ->post(route('purchase-orders.mark-ordered', $po))
@@ -136,13 +129,15 @@ class PurchaseOrderApprovalTest extends QaTestCase
 
     public function test_reject_returns_the_order_to_draft_with_a_reason(): void
     {
-        $clerk = $this->member($this->branch, [
+        $this->requireApproval();
+
+        $clerk = $this->member([
             'access-purchase-orders',
             'create-purchase-order',
             'edit-purchase-order',
             'view-purchase-order',
         ]);
-        $po = $this->raiseShopOrder($clerk);
+        $po = $this->raiseOrder($clerk);
 
         $this->actingAs($this->admin)
             ->post(route('purchase-orders.reject', $po))
@@ -162,18 +157,20 @@ class PurchaseOrderApprovalTest extends QaTestCase
         $this->assertNull($po->approved_at);
     }
 
-    public function test_shop_orders_cannot_be_emailed_before_approval(): void
+    public function test_orders_cannot_be_emailed_before_approval(): void
     {
+        $this->requireApproval();
         $this->supplier->forceFill(['email' => 'supplier@example.test'])->save();
 
-        $clerk = $this->member($this->branch, [
+        $clerk = $this->member([
             'access-purchase-orders',
             'create-purchase-order',
             'edit-purchase-order',
             'view-purchase-order',
         ]);
 
-        $po = $this->raiseShopOrder($clerk, markOrdered: false);
+        $po = $this->raiseOrder($clerk, markOrdered: false);
+
         $this->actingAs($this->admin)
             ->post(route('purchase-orders.email', $po))
             ->assertSessionHasErrors('status');
@@ -190,13 +187,15 @@ class PurchaseOrderApprovalTest extends QaTestCase
 
     public function test_approvers_can_filter_the_register_by_pending_approval(): void
     {
-        $clerk = $this->member($this->branch, [
+        $this->requireApproval();
+
+        $clerk = $this->member([
             'access-purchase-orders',
             'create-purchase-order',
             'edit-purchase-order',
             'view-purchase-order',
         ]);
-        $po = $this->raiseShopOrder($clerk);
+        $po = $this->raiseOrder($clerk);
 
         $response = $this->actingAs($this->admin)
             ->get(route('purchase-orders.index', ['status' => 'pending_approval']));

@@ -6,17 +6,14 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * App\Models\StockTransferPickLine
- *
- * One bin instruction on a load's pick list. `quantity` is what the bin held
- * when the list was generated; `picked_quantity` is what the picker confirmed.
- * The location label is snapshotted so the evidence survives a renamed bin.
+ * Pick guidance and evidence: the bin(s) the picker was told to collect from
+ * and what was actually collected. This never moves stock.
  */
-class StockTransferPickLine extends Model
+class DeliveryPickLine extends Model
 {
     protected $fillable = [
-        'stock_transfer_id',
-        'stock_transfer_item_id',
+        'delivery_id',
+        'delivery_line_id',
         'product_id',
         'warehouse_location_id',
         'location_label',
@@ -29,14 +26,14 @@ class StockTransferPickLine extends Model
         'picked_quantity' => 'float',
     ];
 
-    public function transfer(): BelongsTo
+    public function delivery(): BelongsTo
     {
-        return $this->belongsTo(StockTransfer::class, 'stock_transfer_id');
+        return $this->belongsTo(Delivery::class);
     }
 
-    public function item(): BelongsTo
+    public function deliveryLine(): BelongsTo
     {
-        return $this->belongsTo(StockTransferItem::class, 'stock_transfer_item_id');
+        return $this->belongsTo(DeliveryLine::class);
     }
 
     public function product(): BelongsTo

@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Branch;
 use App\Models\Expense;
 use App\Models\ExpenseCategory;
 use Carbon\Carbon;
@@ -20,13 +19,9 @@ class ExpenseController extends Controller
     public function index(Request $request): Response
     {
         $user = $request->user();
-        $isGlobal = $user->isGlobal();
 
         $search = $request->input('search');
         $categoryId = $request->integer('category') ?: null;
-        $branchId = $isGlobal
-            ? ($request->integer('branch') ?: null)
-            : $user->branch_id;
         $dateFrom = $this->dateFilter($request->input('dateFrom'));
         $dateTo = $this->dateFilter($request->input('dateTo'));
         $perPage = (int) ($request->input('perPage', 10));
@@ -34,10 +29,8 @@ class ExpenseController extends Controller
         $query = Expense::query()
             ->with([
                 'category:id,name',
-                'branch:id,name,code',
                 'user:id,name',
             ])
-            ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
             ->when($categoryId, fn ($q) => $q->where('expense_category_id', $categoryId))
             ->when($dateFrom, fn ($q) => $q->whereDate('expense_date', '>=', $dateFrom))
             ->when($dateTo, fn ($q) => $q->whereDate('expense_date', '<=', $dateTo))
@@ -54,9 +47,7 @@ class ExpenseController extends Controller
             ->orderByDesc('id');
 
         $filteredCount = (clone $query)->count();
-        $totalCount = Expense::query()
-            ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
-            ->count();
+        $totalCount = Expense::query()->count();
 
         $expenses = $query
             ->paginate($perPage === -1 ? max($filteredCount, 1) : min(max($perPage, 1), 100))
@@ -67,8 +58,7 @@ class ExpenseController extends Controller
         $lastMonthStart = Carbon::now()->subMonthNoOverflow()->startOfMonth();
         $lastMonthEnd = Carbon::now()->subMonthNoOverflow()->endOfMonth();
 
-        $baseStats = fn () => Expense::query()
-            ->when($branchId, fn ($q) => $q->where('branch_id', $branchId));
+        $baseStats = fn () => Expense::query();
 
         $thisMonth = (float) $baseStats()
             ->whereBetween('expense_date', [$monthStart, $monthEnd])
@@ -104,9 +94,6 @@ class ExpenseController extends Controller
         return Inertia::render('expenses/index', [
             'expenses' => $expenses,
             'categories' => $categories,
-            'branches' => $isGlobal
-                ? Branch::orderBy('name')->get(['id', 'name', 'code'])
-                : [],
             'stats' => [
                 'this_month' => round($thisMonth, 2),
                 'last_month' => round($lastMonth, 2),
@@ -124,7 +111,6 @@ class ExpenseController extends Controller
             'filters' => [
                 'search' => $search,
                 'category' => $categoryId,
-                'branch' => $branchId,
                 'dateFrom' => $dateFrom,
                 'dateTo' => $dateTo,
                 'perPage' => $perPage,
@@ -144,9 +130,8 @@ class ExpenseController extends Controller
     {
         $data = $this->validated($request);
 
-        $expense = DB::transaction(function () use ($request, $data) {
+        $expense = DB::transaction(function () use ($data) {
             return Expense::create([
-                'branch_id' => $this->branchId($request, $data),
                 'expense_category_id' => $data['expense_category_id'],
                 'expense_date' => $data['expense_date'],
                 'payee' => $data['payee'] ?? null,
@@ -170,7 +155,6 @@ class ExpenseController extends Controller
         $data = $this->validated($request, $expense);
 
         $expense->update([
-            'branch_id' => $this->branchId($request, $data, $expense),
             'expense_category_id' => $data['expense_category_id'],
             'expense_date' => $data['expense_date'],
             'payee' => $data['payee'] ?? null,
@@ -309,7 +293,6 @@ class ExpenseController extends Controller
     {
         $data = $request->validate([
             'expense_category_id' => ['required', 'integer', Rule::exists('expense_categories', 'id')],
-            'branch_id' => ['nullable', 'integer', Rule::exists('branches', 'id')],
             'expense_date' => ['required', 'date', 'before_or_equal:today'],
             'payee' => ['nullable', 'string', 'max:120'],
             'payment_method' => ['required', Rule::in(Expense::METHODS)],
@@ -326,25 +309,6 @@ class ExpenseController extends Controller
         }
 
         return $data;
-    }
-
-    private function branchId(Request $request, array $data, ?Expense $expense = null): int
-    {
-        $user = $request->user();
-
-        if (! $user->isGlobal()) {
-            return (int) $user->branch_id;
-        }
-
-        $branchId = (int) ($data['branch_id'] ?? $expense?->branch_id ?? 0);
-
-        if ($branchId <= 0) {
-            throw ValidationException::withMessages([
-                'branch_id' => 'Choose the branch this expense belongs to.',
-            ]);
-        }
-
-        return $branchId;
     }
 
     private function uniqueSlug(string $name): string

@@ -6,7 +6,6 @@
                 <th width="18%">Role Label</th>
                 <th width="16%">System Name</th>
                 <th width="25%">Description</th>
-                <th width="10%">All Branches</th>
                 <th width="8%">Active</th>
                 <th width="10%">Created</th>
             </tr>
@@ -18,7 +17,6 @@
                     <td class="font-bold">{{ $role->label ?? $role->name ?? '—' }}</td>
                     <td class="code-cell">{{ $role->name ?? '—' }}</td>
                     <td>{{ \Illuminate\Support\Str::limit($role->description ?? '—', 70) }}</td>
-                    <td>{{ ($role->all_branch_access ?? false) ? 'Yes' : 'No' }}</td>
                     <td>
                         @if($role->is_active ?? true)
                             <span class="status-active">Yes</span>
@@ -30,7 +28,7 @@
                 </tr>
             @empty
                 <tr>
-                    <td colspan="7" class="empty">No roles selected for export.</td>
+                    <td colspan="6" class="empty">No roles selected for export.</td>
                 </tr>
             @endforelse
         </tbody>

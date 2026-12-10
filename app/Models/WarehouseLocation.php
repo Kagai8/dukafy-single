@@ -10,12 +10,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /**
  * App\Models\WarehouseLocation
  *
- * A physical storage position inside a branch: a zone, an optional rack, or a
+ * A physical storage position inside the store: a zone, an optional rack, or a
  * bin (the only kind that holds stock allocations). Racks are optional so
  * floor positions can be bins directly under a zone.
  *
  * @property int $id
- * @property int $branch_id
  * @property int|null $parent_id
  * @property string $kind
  * @property string $code
@@ -36,7 +35,6 @@ class WarehouseLocation extends Model
     public const KINDS = [self::KIND_ZONE, self::KIND_RACK, self::KIND_BIN];
 
     protected $fillable = [
-        'branch_id',
         'parent_id',
         'kind',
         'code',
@@ -53,11 +51,6 @@ class WarehouseLocation extends Model
         'sort_order' => 'integer',
         'is_active' => 'boolean',
     ];
-
-    public function branch(): BelongsTo
-    {
-        return $this->belongsTo(Branch::class);
-    }
 
     public function parent(): BelongsTo
     {

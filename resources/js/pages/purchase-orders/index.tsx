@@ -62,8 +62,6 @@ const breadcrumbs: BreadcrumbItem[] = [
 ];
 
 type PutawayPrompt = {
-    branch_id: number;
-    branch_name: string;
     items: { product_id: number; name: string; quantity: number }[];
     bins: { id: number; path: string; free: number | null }[];
 };
@@ -140,7 +138,6 @@ export default function PurchaseOrderIndex({
     // --- Forms ---
     const poForm = useForm({
         supplier_id: '',
-        branch_id: '',
         order_date: new Date().toISOString().split('T')[0],
         expected_delivery_date: '',
         notes: '',
@@ -197,7 +194,6 @@ export default function PurchaseOrderIndex({
         setSelectedPO(null);
         poForm.setData({
             ...poForm.data,
-            branch_id: params.get('branch_id') || '',
             items: product
                 ? [
                       {
@@ -243,7 +239,6 @@ export default function PurchaseOrderIndex({
             setSelectedPO(po);
             poForm.setData({
                 supplier_id: po.supplier_id || '',
-                branch_id: po.branch_id || '',
                 order_date: po.order_date,
                 expected_delivery_date:
                     po.expected_date === '-' ? '' : po.expected_date,
@@ -583,7 +578,7 @@ export default function PurchaseOrderIndex({
         setPutawaySaving(true);
         router.post(
             route('warehousing.putaway.batch'),
-            { branch_id: putaway.branch_id, items: lines },
+            { items: lines },
             {
                 preserveScroll: true,
                 onSuccess: () => {
@@ -884,15 +879,15 @@ export default function PurchaseOrderIndex({
                         Orders
                     </h2>
                     <p className="mt-0.5 max-w-2xl text-xs text-muted-foreground">
-                        Search by order number, supplier or branch, then open an
-                        order to review its lines.
+                        Search by order number or supplier, then open an order
+                        to review its lines.
                     </p>
                 </div>
 
                 <ModuleToolbar
                     search={filterForm.data.search}
                     onSearchChange={handleSearchChange}
-                    searchPlaceholder="Search order number, supplier or branch…"
+                    searchPlaceholder="Search order number or supplier…"
                     onClear={handleReset}
                     activeFilterCount={activeFilterCount}
                     onOpenFilters={() => setFilterDrawerOpen(true)}
@@ -1540,10 +1535,10 @@ export default function PurchaseOrderIndex({
                 <DialogContent className="gap-0 p-0 sm:max-w-[560px]">
                     <DialogHeader className="border-b border-border px-5 py-4">
                         <DialogTitle className="text-[15px]">
-                            Put the goods away · {putaway?.branch_name}
+                            Put the goods away
                         </DialogTitle>
                         <DialogDescription className="text-[12px]">
-                            Stock has landed in the branch. Pick a bin for each
+                            Stock has landed in the store. Pick a bin for each
                             item now, or skip and place it later from
                             Warehousing.
                         </DialogDescription>

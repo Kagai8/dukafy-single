@@ -2,15 +2,12 @@
 
 namespace App\Support;
 
-use App\Models\Branch;
 use App\Models\Product;
 use App\Models\Stock;
 use App\Models\Supplier;
 use App\Models\SupplierReturn;
 use App\Models\SupplierReturnItem;
-use App\Models\User;
 use Illuminate\Http\Request;
-use Illuminate\Support\Collection;
 
 /**
  * The supplier-return register payload. Both the standalone page and the
@@ -22,31 +19,12 @@ class SupplierReturnRegister
     /**
      * @return array<string, mixed>
      */
-    public static function payload(Request $request, ?Branch $branch = null): array
+    public static function payload(Request $request): array
     {
         $user = $request->user();
 
-        $branches = $branch
-            ? collect([[
-                'id' => $branch->id,
-                'name' => $branch->name,
-                'code' => $branch->code,
-            ]])
-            : self::branchOptions($user);
-
-        $branchId = $branch?->id
-            ?: (int) ($request->input('branch_id') ?: ($user->isGlobal() ? 0 : $user->branch_id));
-
-        if ($branchId && ! $branches->pluck('id')->contains($branchId)) {
-            $branchId = 0;
-        }
-
         $query = SupplierReturn::query()
-            ->with(['branch:id,name,code', 'supplier:id,name', 'user:id,name', 'items.product:id,name,sku']);
-
-        if ($branchId) {
-            $query->where('branch_id', $branchId);
-        }
+            ->with(['supplier:id,name', 'user:id,name', 'items.product:id,name,sku']);
 
         if ($search = trim((string) $request->input('search'))) {
             $query->where(function ($inner) use ($search) {
@@ -100,7 +78,6 @@ class SupplierReturnRegister
         return [
             'returns' => $returns,
             'stats' => $stats,
-            'branches' => $branches,
             'suppliers' => Supplier::query()
                 ->orderBy('name')
                 ->limit(300)
@@ -117,14 +94,12 @@ class SupplierReturnRegister
                 ]),
             'reasons' => SupplierReturn::REASONS,
             // Sparse on-hand map so the form can warn before submitting.
-            'branch_stocks' => Stock::withoutGlobalScopes()
-                ->whereIn('branch_id', $branches->pluck('id'))
+            'stock' => Stock::withoutGlobalScopes()
                 ->where('current_stock', '>', 0)
-                ->get(['branch_id', 'product_id', 'current_stock'])
+                ->get(['product_id', 'current_stock'])
                 ->map(fn (Stock $row) => [
-                    'branch_id' => (int) $row->branch_id,
                     'product_id' => (int) $row->product_id,
-                    'current_stock' => \App\Support\Quantity::normalize($row->current_stock),
+                    'current_stock' => Quantity::normalize($row->current_stock),
                 ])
                 ->values(),
             'filters' => [
@@ -133,34 +108,11 @@ class SupplierReturnRegister
                 'date_to' => $request->input('date_to'),
                 'credit_status' => $request->input('credit_status'),
                 'status' => $request->input('status'),
-                'branch_id' => $branchId ?: null,
             ],
             'can' => [
                 'process' => $user->can('process-supplier-returns'),
             ],
         ];
-    }
-
-    /**
-     * @return Collection<int, array{id: int, name: string, code: string|null}>
-     */
-    private static function branchOptions(User $user): Collection
-    {
-        $query = Branch::query()
-            ->where('is_active', true)
-            ->where('holds_stock', true)
-            ->orderBy('name');
-
-        if (! $user->isGlobal()) {
-            $query->whereKey($user->branch_id ?? 0);
-        }
-
-        return $query->get(['id', 'name', 'code'])
-            ->map(fn (Branch $branch) => [
-                'id' => $branch->id,
-                'name' => $branch->name,
-                'code' => $branch->code,
-            ]);
     }
 
     /**
@@ -172,8 +124,6 @@ class SupplierReturnRegister
             'id' => $return->id,
             'return_number' => $return->return_number,
             'return_date' => $return->return_date?->format('Y-m-d'),
-            'branch' => $return->branch?->name,
-            'branch_code' => $return->branch?->code,
             'supplier' => $return->supplier?->name ?? 'No supplier',
             'source_reference' => $return->source_reference,
             'reason' => $return->reason,
@@ -184,11 +134,11 @@ class SupplierReturnRegister
             'notes' => $return->notes,
             'status' => $return->status,
             'processed_by' => $return->user?->name,
-            'units_out' => \App\Support\Quantity::normalize($return->items->sum('quantity')),
+            'units_out' => Quantity::normalize($return->items->sum('quantity')),
             'items' => $return->items->map(fn (SupplierReturnItem $item) => [
                 'product' => $item->product?->name ?? 'Product',
                 'sku' => $item->product?->sku,
-                'quantity' => \App\Support\Quantity::normalize($item->quantity),
+                'quantity' => Quantity::normalize($item->quantity),
                 'unit_cost' => (float) $item->unit_cost,
                 'amount' => (float) $item->amount,
             ])->values(),

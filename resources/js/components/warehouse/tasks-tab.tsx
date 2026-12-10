@@ -121,8 +121,6 @@ const statusLabel: Record<string, string> = {
 };
 
 export function TasksTab({
-    branchId,
-    branchName,
     sub,
     currentUserId,
     tasks,
@@ -133,8 +131,6 @@ export function TasksTab({
     options,
     can,
 }: {
-    branchId: number;
-    branchName: string;
     sub: TaskSub;
     currentUserId: number;
     tasks: TaskRow[];
@@ -180,7 +176,7 @@ export function TasksTab({
 
         router.get(
             '/warehousing',
-            { branch: branchId, tab: 'tasks', sub: next },
+            { tab: 'tasks', sub: next },
             { preserveScroll: true, preserveState: true },
         );
     };
@@ -209,7 +205,6 @@ export function TasksTab({
         router.post(
             '/warehousing/tasks',
             {
-                branch_id: branchId,
                 type,
                 title: title.trim(),
                 instructions: instructions.trim() || null,
@@ -449,7 +444,7 @@ export function TasksTab({
                     value={String(sub === 'everyone' ? stats.live : stats.mine)}
                     hint={
                         sub === 'everyone'
-                            ? 'Live at this branch'
+                            ? 'Live in this store'
                             : 'Assigned to you, still live'
                     }
                     icon={
@@ -535,16 +530,16 @@ export function TasksTab({
                         <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
                             <ListChecks className="h-4 w-4 text-primary" />
                             {sub === 'done'
-                                ? `Closed tasks at ${branchName}`
+                                ? 'Closed tasks'
                                 : sub === 'mine'
                                   ? 'Your task queue'
-                                  : `Everyone's tasks at ${branchName}`}
+                                  : "Everyone's tasks"}
                         </h2>
                         <p className="mt-0.5 text-[11.5px] text-muted-foreground">
                             {sub === 'done'
                                 ? 'Every task that has been completed or cancelled — evidence only, nothing can change.'
                                 : sub === 'everyone'
-                                  ? 'Every live task at this branch, by person. Completing a task only acknowledges the work; the linked putaway, count or load still runs its own flow.'
+                                  ? 'Every live task in this store, by person. Completing a task only acknowledges the work; the linked putaway, count or load still runs its own flow.'
                                   : 'Who was asked to do what. Completing a task only acknowledges the work; the linked putaway, count or load still runs its own flow.'}
                         </p>
                     </div>
@@ -583,7 +578,7 @@ export function TasksTab({
                                 ? 'Nothing has closed yet'
                                 : sub === 'mine'
                                   ? 'Your queue is clear'
-                                  : 'No live tasks at this branch'}
+                                  : 'No live tasks in this store'}
                         </p>
                         <p className="max-w-[360px] text-[11.5px] text-muted-foreground">
                             {sub === 'done'
@@ -803,7 +798,7 @@ export function TasksTab({
                 <DialogContent className="gap-0 p-0 sm:max-w-[540px]">
                     <DialogHeader className="border-b border-border px-5 py-4">
                         <DialogTitle className="text-[15px]">
-                            New task · {branchName}
+                            New task
                         </DialogTitle>
                         <DialogDescription className="text-[12px]">
                             A task records who does the work. Stock only moves

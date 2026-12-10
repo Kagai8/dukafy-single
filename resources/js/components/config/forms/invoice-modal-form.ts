@@ -243,16 +243,6 @@ export const InvoiceFormConfig = {
                     hidden: (mode) => mode !== 'view',
                 },
                 {
-                    id: 'branch-name',
-                    key: 'branch_name',
-                    name: 'branch_name',
-                    label: 'Branch Branch',
-                    type: 'text',
-                    colSpan: 1,
-                    disabled: true,
-                    hidden: (mode) => mode !== 'view',
-                },
-                {
                     id: 'payment-status',
                     key: 'payment_status',
                     name: 'payment_status',

@@ -4,15 +4,13 @@ namespace Tests\Feature\Qa;
 
 use App\Models\DockBooking;
 use App\Models\StockCountSession;
-use App\Models\User;
 use App\Models\WarehouseDock;
 use App\Models\WarehouseTask;
-use Illuminate\Support\Facades\Hash;
 use Spatie\Permission\Models\Permission;
 
 /**
- * Phase 13a foundations: the dock and task schema, branch isolation and the
- * six new warehousing permissions.
+ * Phase 13a foundations: the dock and task schema and the six new warehousing
+ * permissions.
  */
 class DockTaskFoundationTest extends QaTestCase
 {
@@ -21,12 +19,10 @@ class DockTaskFoundationTest extends QaTestCase
         $this->actingAs($this->admin);
 
         $dock = WarehouseDock::create([
-            'branch_id' => $this->warehouse->id,
             'name' => 'Dock 1',
         ]);
 
         $booking = DockBooking::create([
-            'branch_id' => $this->warehouse->id,
             'warehouse_dock_id' => $dock->id,
             'direction' => DockBooking::DIRECTION_INBOUND,
             'starts_at' => '2026-12-02 09:00:00',
@@ -42,53 +38,16 @@ class DockTaskFoundationTest extends QaTestCase
         $this->assertSame(1, $dock->bookings()->count());
     }
 
-    public function test_docks_and_bookings_are_hidden_from_other_branches(): void
-    {
-        $clerk = User::create([
-            'name' => 'QA Nakuru Clerk',
-            'email' => 'qa.nakuru.clerk@example.test',
-            'password' => Hash::make('password'),
-            'branch_id' => $this->branch->id,
-        ]);
-
-        $this->actingAs($this->admin);
-
-        $dock = WarehouseDock::create([
-            'branch_id' => $this->warehouse->id,
-            'name' => 'Dock 1',
-        ]);
-
-        DockBooking::create([
-            'branch_id' => $this->warehouse->id,
-            'warehouse_dock_id' => $dock->id,
-            'direction' => DockBooking::DIRECTION_OUTBOUND,
-            'starts_at' => now(),
-            'ends_at' => now()->addHour(),
-        ]);
-
-        $this->actingAs($clerk);
-
-        $this->assertSame(0, WarehouseDock::count());
-        $this->assertSame(0, DockBooking::count());
-
-        $this->actingAs($this->admin);
-
-        $this->assertSame(1, WarehouseDock::count());
-        $this->assertSame(1, DockBooking::count());
-    }
-
     public function test_tasks_link_an_assignee_and_a_source(): void
     {
         $this->actingAs($this->admin);
 
         $session = StockCountSession::create([
-            'branch_id' => $this->warehouse->id,
             'scope' => StockCountSession::SCOPE_PRODUCT,
             'created_by_id' => $this->admin->id,
         ]);
 
         $task = WarehouseTask::create([
-            'branch_id' => $this->warehouse->id,
             'type' => WarehouseTask::TYPE_COUNT,
             'title' => 'Count every line in bin B-2',
             'source_type' => $session->getMorphClass(),

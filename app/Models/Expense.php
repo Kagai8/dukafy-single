@@ -3,20 +3,19 @@
 namespace App\Models;
 
 use App\Models\Concerns\LogsActivity;
-use App\Models\Scopes\BranchScope;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
 
 /**
  * @property int $id
  * @property string $reference
- * @property int $branch_id
  * @property int $expense_category_id
  * @property int|null $user_id
- * @property \Illuminate\Support\Carbon $expense_date
+ * @property Carbon $expense_date
  * @property string|null $payee
  * @property string $payment_method
  * @property string|null $payment_reference
@@ -34,12 +33,10 @@ class Expense extends Model
     public const SOURCE_LABELS = [
         'fuel_entry' => 'Fleet fuel log',
         'purchase_order' => 'Purchase order',
-        'stock_transfer' => 'Stock transfer',
     ];
 
     protected $fillable = [
         'reference',
-        'branch_id',
         'expense_category_id',
         'user_id',
         'expense_date',
@@ -61,16 +58,10 @@ class Expense extends Model
 
     protected static function booted(): void
     {
-        static::addGlobalScope(new BranchScope);
-
         static::creating(function (self $expense) {
             $user = Auth::user();
 
             if ($user) {
-                if (empty($expense->branch_id) && ! $user->isGlobal()) {
-                    $expense->branch_id = $user->branch_id;
-                }
-
                 if (empty($expense->user_id)) {
                     $expense->user_id = $user->id;
                 }
@@ -94,11 +85,6 @@ class Expense extends Model
     public function category(): BelongsTo
     {
         return $this->belongsTo(ExpenseCategory::class, 'expense_category_id');
-    }
-
-    public function branch(): BelongsTo
-    {
-        return $this->belongsTo(Branch::class);
     }
 
     public function user(): BelongsTo

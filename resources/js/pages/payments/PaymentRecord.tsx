@@ -8,7 +8,6 @@ export interface PaymentRecordData {
     method: string;
     status: string;
     customer_name: string;
-    branch_name: string;
     user_name: string;
     payable_type_label: string;
 }
@@ -22,8 +21,6 @@ export function PaymentRecord({ payment }: { payment: PaymentRecordData }) {
             amountCaption="Amount received"
             partyLabel="Customer"
             partyName={payment.customer_name}
-            contextLabel="Branch"
-            contextValue={payment.branch_name}
             meta={[
                 {
                     icon: CalendarDays,

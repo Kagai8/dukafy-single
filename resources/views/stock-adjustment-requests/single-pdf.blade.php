@@ -1,4 +1,4 @@
-<x-pdf-layout doc-title="Adjustment Request" :doc-ref="'#' . str_pad($adjustmentRequest->id, 6, '0', STR_PAD_LEFT)" :branch="$adjustmentRequest->branch" :show-meta="true">
+<x-pdf-layout doc-title="Adjustment Request" :doc-ref="'#' . str_pad($adjustmentRequest->id, 6, '0', STR_PAD_LEFT)" :show-meta="true">
     <x-slot:styles>
         .status-badge { font-weight: bold; padding: 2px 6px; border-radius: 3px; text-transform: uppercase; font-size: 9px; display: inline-block; }
         .status-approved { background: #dcfce7; color: #15803d; border: 1px solid #86efac; }
@@ -41,10 +41,6 @@
                     <span class="type-out">STOCK OUT (-)</span>
                 @endif
             </td>
-        </tr>
-        <tr>
-            <th>Target Branch</th>
-            <td colspan="3">{{ $adjustmentRequest->branch->name ?? 'N/A' }}</td>
         </tr>
     </table>
 

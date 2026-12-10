@@ -11,7 +11,7 @@ class PermissionsSeeder extends Seeder
     {
         $permissions = [
             // Dashboard
-            ['name' => 'view-all-branches-analytics', 'label' => 'View All Branches Analytics', 'module' => 'dashboard', 'description' => 'permission to view dashboard analytics for all branches and switch between branches'],
+            ['name' => 'view-full-store-analytics', 'label' => 'View Full Store Analytics', 'module' => 'dashboard', 'description' => 'permission to view dashboard analytics for the whole store'],
 
             // Users, Roles, Permissions
             ['name' => 'access-user-management', 'label' => 'Access User Management', 'module' => 'users', 'description' => 'permission to access user management module'],
@@ -31,17 +31,6 @@ class PermissionsSeeder extends Seeder
             ['name' => 'access-permissions', 'label' => 'Access Permissions', 'module' => 'permissions', 'description' => 'permission to access permissions module'],
             ['name' => 'create-permission', 'label' => 'Create Permission', 'module' => 'permissions', 'description' => 'permission create permission'],
             ['name' => 'edit-permission', 'label' => 'Edit Permission', 'module' => 'permissions', 'description' => 'permission to edit permission'],
-
-            // Branches
-            ['name' => 'access-branches', 'label' => 'Access Branches', 'module' => 'branches', 'description' => 'permission to access branches'],
-            ['name' => 'create-branch', 'label' => 'Create Branch', 'module' => 'branches', 'description' => 'permission to create new branch'],
-            ['name' => 'view-branch', 'label' => 'View Branch', 'module' => 'branches', 'description' => 'permission to view branch'],
-            ['name' => 'edit-branch', 'label' => 'Edit Branch', 'module' => 'branches', 'description' => 'permission to edit branch'],
-            ['name' => 'delete-branch', 'label' => 'Delete Branch', 'module' => 'branches', 'description' => 'permission to delete branch'],
-            ['name' => 'export-excel-branch', 'label' => 'Export Excel Branch', 'module' => 'branches', 'description' => 'permission to export excel branch'],
-            ['name' => 'export-pdf-branch', 'label' => 'Export Pdf Branch', 'module' => 'branches', 'description' => 'permission to export pdf branch'],
-            ['name' => 'import-branch', 'label' => 'Import Branch', 'module' => 'branches', 'description' => 'permission to import branches from a spreadsheet'],
-            ['name' => 'download-template-branch', 'label' => 'Download Template Branch', 'module' => 'branches', 'description' => 'permission to download the branch import template'],
 
             // Customers
             ['name' => 'access-customers', 'label' => 'Access Customers', 'module' => 'customers', 'description' => 'permission to access customers module'],
@@ -131,7 +120,7 @@ class PermissionsSeeder extends Seeder
             ['name' => 'access-tasks', 'label' => 'Access Tasks', 'module' => 'warehousing', 'description' => 'permission to view the warehouse task board'],
             ['name' => 'manage-tasks', 'label' => 'Manage Tasks', 'module' => 'warehousing', 'description' => 'permission to create, assign and cancel warehouse tasks'],
             ['name' => 'perform-tasks', 'label' => 'Perform Tasks', 'module' => 'warehousing', 'description' => 'permission to start and complete assigned warehouse tasks'],
-            ['name' => 'view-everyones-tasks', 'label' => 'View Everyone\'s Tasks', 'module' => 'warehousing', 'description' => 'permission to see every live task at the branch, not just tasks assigned to the user'],
+            ['name' => 'view-everyones-tasks', 'label' => 'View Everyone\'s Tasks', 'module' => 'warehousing', 'description' => 'permission to see every live task in the store, not just tasks assigned to the user'],
 
             // Fleet
             ['name' => 'access-fleet', 'label' => 'Access Fleet', 'module' => 'fleet', 'description' => 'permission to view vehicles, drivers, their daily assignments and fuel costs'],
@@ -141,20 +130,6 @@ class PermissionsSeeder extends Seeder
             // Expenses
             ['name' => 'access-expenses', 'label' => 'Access Expenses', 'module' => 'expenses', 'description' => 'permission to view the expense register, categories and spending summaries'],
             ['name' => 'manage-expenses', 'label' => 'Manage Expenses', 'module' => 'expenses', 'description' => 'permission to record, edit and delete expenses and manage expense categories'],
-
-            // Stock transfers
-            ['name' => 'access-stock-transfers', 'label' => 'Access Stock Transfers', 'module' => 'stock-transfers', 'description' => 'permission to access stock transfers'],
-            ['name' => 'access-stock-transfers-module', 'label' => 'Access Stock Transfers Module', 'module' => 'stocks', 'description' => 'permission to access stock transfers module'],
-            ['name' => 'access-stock-transfer-reports', 'label' => 'Access Stock Transfer Reports', 'module' => 'transfer-items', 'description' => 'permission to access stock transfer reports'],
-            ['name' => 'create-stock-transfer', 'label' => 'Create Stock Transfer', 'module' => 'stock-transfers', 'description' => 'permission to create stock transfer'],
-            ['name' => 'view-stock-transfer', 'label' => 'View Stock Transfer', 'module' => 'stock-transfers', 'description' => 'permission to view stock transfers'],
-            ['name' => 'edit-stock-transfer', 'label' => 'Edit Stock Transfer', 'module' => 'stock-transfers', 'description' => 'permission to edit stock transfer'],
-            ['name' => 'delete-stock-transfer', 'label' => 'Delete Stock Transfer', 'module' => 'stock-transfers', 'description' => 'permission to delete stock transfer'],
-            ['name' => 'send-stock-transfer', 'label' => 'Send Stock Transfer', 'module' => 'stock-transfers', 'description' => 'permission to send stock transfer'],
-            ['name' => 'receive-stock-transfer', 'label' => 'Receive Stock Transfer', 'module' => 'stock-transfers', 'description' => 'permission to receive stock transfer'],
-            ['name' => 'approve-stock-transfer', 'label' => 'Approve Stock Transfer', 'module' => 'stock-transfers', 'description' => 'permission to approve stock transfer'],
-            ['name' => 'export-pdf-stock-transfer', 'label' => 'Export Pdf Stock Transfer', 'module' => 'stock-transfers', 'description' => 'permission to export pdf stock transfer'],
-            ['name' => 'export-excel-stock-transfer', 'label' => 'Export Excel Stock Transfer', 'module' => 'stock-transfers', 'description' => 'permission to export excel stock transfer'],
 
             // Stock adjustments
             ['name' => 'access-stock-adjustments', 'label' => 'Access Stock Adjustments', 'module' => 'stock-adjustments', 'description' => 'permission to access stock adjustments'],
@@ -235,8 +210,8 @@ class PermissionsSeeder extends Seeder
             ['name' => 'manage-supplier-bills', 'label' => 'Manage Supplier Bills', 'module' => 'reports', 'description' => 'permission to record supplier bills and their payments'],
 
             // Settings
-            ['name' => 'access-payment-settings', 'label' => 'Access Payment Settings', 'module' => 'branch-payment-settings', 'description' => 'permission to access payment settings'],
-            ['name' => 'manage-payment-settings', 'label' => 'Manage Payment Settings', 'module' => 'branch-payment-settings', 'description' => 'permmission to manage payment settings'],
+            ['name' => 'access-payment-settings', 'label' => 'Access Payment Settings', 'module' => 'payment-settings', 'description' => 'permission to access payment settings'],
+            ['name' => 'manage-payment-settings', 'label' => 'Manage Payment Settings', 'module' => 'payment-settings', 'description' => 'permmission to manage payment settings'],
             ['name' => 'access-master-control', 'label' => 'Access Master Control', 'module' => 'master-settings', 'description' => 'permission to access master control'],
             ['name' => 'access-settings', 'label' => 'Access Settings', 'module' => 'company-settings', 'description' => 'permission to access settings'],
             ['name' => 'access-company-settings', 'label' => 'Access Company Settings', 'module' => 'company-settings', 'description' => 'permission to access company settings'],

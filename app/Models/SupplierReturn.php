@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use App\Models\Scopes\BranchScope;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -33,7 +32,6 @@ class SupplierReturn extends Model
     ];
 
     protected $fillable = [
-        'branch_id',
         'supplier_id',
         'user_id',
         'purchase_order_id',
@@ -56,13 +54,8 @@ class SupplierReturn extends Model
         'total_amount' => 'decimal:2',
     ];
 
-    protected static function booted(): void
-    {
-        static::addGlobalScope(new BranchScope);
-    }
-
     /**
-     * Next free RS number for the year across every branch.
+     * Next free RS number for the year across the store.
      */
     public static function nextNumber(?string $year = null): string
     {
@@ -76,11 +69,6 @@ class SupplierReturn extends Model
             ->max() ?? 0;
 
         return $prefix.str_pad((string) ($highest + 1), 5, '0', STR_PAD_LEFT);
-    }
-
-    public function branch(): BelongsTo
-    {
-        return $this->belongsTo(Branch::class);
     }
 
     public function supplier(): BelongsTo

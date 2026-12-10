@@ -8,13 +8,6 @@ export const PaymentsFilters: FilterDefinition[] = [
         fields: ['start_date', 'end_date'],
     },
     {
-        id: 'branch_id',
-        label: 'Location',
-        type: 'select',
-        lookupKey: 'branches',
-        placeholder: 'All Locations',
-    },
-    {
         id: 'payment_method',
         label: 'Method',
         type: 'select',

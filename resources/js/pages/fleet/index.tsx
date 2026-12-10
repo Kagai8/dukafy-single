@@ -3,7 +3,6 @@ import { DriversTab } from '@/components/fleet/drivers-tab';
 import { FuelTab } from '@/components/fleet/fuel-tab';
 import {
     type AssignmentRow,
-    type BranchOption,
     type DriverOption,
     type DriverRow,
     type FleetCan,
@@ -38,7 +37,6 @@ interface FleetIndexProps {
     drivers: DriverRow[];
     assignments: AssignmentRow[];
     fuelEntries: FuelRow[];
-    branches: BranchOption[];
     vehicleOptions: VehicleOption[];
     driverOptions: DriverOption[];
     stats: FleetStats;
@@ -57,7 +55,7 @@ const tabIcons: Record<string, typeof Truck> = {
 
 const tabDescriptions: Record<string, string> = {
     vehicles:
-        'Company and branch vehicles, the driver rostered today and their fuel spend.',
+        'Every vehicle in the fleet, the driver rostered today and their fuel spend.',
     drivers:
         'The roster — phone, licence and today’s vehicle. Drivers are recorded by the dispatcher.',
     assignments:
@@ -72,7 +70,6 @@ export default function FleetIndex({
     drivers,
     assignments,
     fuelEntries,
-    branches,
     vehicleOptions,
     driverOptions,
     stats,
@@ -168,11 +165,7 @@ export default function FleetIndex({
 
                 <div className="flex flex-col gap-4">
                     {tab === 'vehicles' && (
-                        <VehiclesTab
-                            vehicles={vehicles}
-                            branches={branches}
-                            can={can}
-                        />
+                        <VehiclesTab vehicles={vehicles} can={can} />
                     )}
 
                     {tab === 'drivers' && (

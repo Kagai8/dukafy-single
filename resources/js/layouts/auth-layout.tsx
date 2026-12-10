@@ -12,7 +12,7 @@ interface AuthLayoutProps {
 const featureRows = [
     'Stock, sales and payments in one view',
     'Receipts and invoices ready to print',
-    'Role-based access for every branch',
+    'Role-based access for your whole team',
 ];
 
 export default function AuthLayout({
@@ -57,7 +57,7 @@ export default function AuthLayout({
                         <span className="text-[#6ee7b7]">under control.</span>
                     </h1>
                     <p className="mt-5 max-w-[400px] text-[17px] leading-relaxed text-emerald-50/80">
-                        Every till, branch and shilling accounted for — without
+                        Every till, sale and shilling accounted for — without
                         the paperwork.
                     </p>
 

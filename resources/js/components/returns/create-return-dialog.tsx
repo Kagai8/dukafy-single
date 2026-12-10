@@ -25,7 +25,6 @@ import { Loader2, Plus, Search, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { route } from 'ziggy-js';
 import {
-    type BranchOption,
     type CustomerOption,
     type LookupDoc,
     type ProductOption,
@@ -35,12 +34,10 @@ import {
 interface CreateReturnDialogProps {
     open: boolean;
     onOpenChange: (open: boolean) => void;
-    branches: BranchOption[];
     products: ProductOption[];
     customers: CustomerOption[];
     refundMethods: string[];
     reasons: string[];
-    defaultBranchId?: number | null;
 }
 
 type Mode = 'walkin' | 'invoice' | 'pos';
@@ -75,14 +72,11 @@ const emptyWalkLine = (key: number): WalkLine => ({
 export function CreateReturnDialog({
     open,
     onOpenChange,
-    branches,
     products,
     customers,
     refundMethods,
     reasons,
-    defaultBranchId,
 }: CreateReturnDialogProps) {
-    const [branchId, setBranchId] = useState('');
     const [mode, setMode] = useState<Mode>('walkin');
     const [sourceQuery, setSourceQuery] = useState('');
     const [lookupLoading, setLookupLoading] = useState(false);
@@ -113,16 +107,9 @@ export function CreateReturnDialog({
     const [processing, setProcessing] = useState(false);
     const [errors, setErrors] = useState<Record<string, string>>({});
 
-    const branch = branches.find((item) => String(item.id) === branchId);
-
     useEffect(() => {
         if (!open) return;
 
-        setBranchId(
-            defaultBranchId
-                ? String(defaultBranchId)
-                : String(branches[0]?.id ?? ''),
-        );
         setMode('walkin');
         setSourceQuery('');
         setResults([]);
@@ -227,7 +214,6 @@ export function CreateReturnDialog({
                     params: {
                         source: mode === 'invoice' ? 'invoice' : 'pos',
                         q: query,
-                        branch_id: branchId || undefined,
                     },
                 });
 
@@ -252,7 +238,7 @@ export function CreateReturnDialog({
             cancelled = true;
             clearTimeout(timer);
         };
-    }, [sourceQuery, branchId, mode, open, doc]);
+    }, [sourceQuery, mode, open, doc]);
 
     const pickDoc = (picked: LookupDoc) => {
         setDoc(picked);
@@ -307,8 +293,6 @@ export function CreateReturnDialog({
     const handleSubmit = () => {
         const next: Record<string, string> = {};
 
-        if (!branchId)
-            next.branch_id = 'Choose the branch taking the goods back.';
         if (settlement === 'refund' && !refundMethod) {
             next.refund_method = 'Choose how the money goes back.';
         }
@@ -385,7 +369,6 @@ export function CreateReturnDialog({
         router.post(
             route('returns.store'),
             {
-                branch_id: Number(branchId),
                 customer_id: customerId ? Number(customerId) : null,
                 source_type: mode === 'walkin' ? null : mode,
                 source_id: doc?.id ?? null,
@@ -411,9 +394,6 @@ export function CreateReturnDialog({
         );
     };
 
-    const walkInBlocked =
-        mode === 'walkin' && branch && !branch.sells_to_customers;
-
     return (
         <Dialog
             open={open}
@@ -426,46 +406,13 @@ export function CreateReturnDialog({
                     </DialogTitle>
                     <DialogDescription className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
                         Take goods back against an invoice, a POS receipt, or a
-                        walk-in at a branch that sells to customers. Restocked
-                        lines go back into inventory; damaged lines do not.
+                        walk-in at the store. Restocked lines go back into
+                        inventory; damaged lines do not.
                     </DialogDescription>
                 </DialogHeader>
 
                 <div className="max-h-[calc(92vh-9.5rem)] space-y-5 overflow-y-auto px-5 py-4">
-                    <div className="grid gap-3 sm:grid-cols-2">
-                        <div>
-                            <Label className={labelClass}>Branch</Label>
-                            <Select
-                                value={branchId}
-                                onValueChange={setBranchId}
-                            >
-                                <SelectTrigger className="mt-1 h-[38px] w-full text-[13px]">
-                                    <SelectValue placeholder="Choose a branch" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {branches.map((option) => (
-                                        <SelectItem
-                                            key={option.id}
-                                            value={String(option.id)}
-                                        >
-                                            {option.name}
-                                            {option.code
-                                                ? ` · ${option.code}`
-                                                : ''}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                            <InputError message={errors.branch_id} />
-                            {branch && !branch.sells_to_customers && (
-                                <p className="mt-1 text-[11px] text-muted-foreground">
-                                    This branch does not sell to customers —
-                                    record the return against an invoice or
-                                    receipt instead.
-                                </p>
-                            )}
-                        </div>
-
+                    <div className="grid gap-3">
                         <div>
                             <Label className={labelClass}>Source</Label>
                             <div className="mt-1 flex rounded-[10px] border border-border bg-muted/40 p-0.5">
@@ -538,7 +485,7 @@ export function CreateReturnDialog({
                                 results.length === 0 && (
                                     <p className="mt-2 rounded-lg border border-dashed border-border px-3 py-2 text-[11.5px] text-muted-foreground">
                                         Nothing matches that number in this
-                                        branch yet.
+                                        store yet.
                                     </p>
                                 )}
 
@@ -1091,7 +1038,7 @@ export function CreateReturnDialog({
                             type="button"
                             className="h-9 rounded-[10px] px-4 text-[12.5px] font-semibold"
                             onClick={handleSubmit}
-                            disabled={processing || walkInBlocked}
+                            disabled={processing}
                         >
                             {processing && (
                                 <Loader2 className="animate-spin" size={14} />

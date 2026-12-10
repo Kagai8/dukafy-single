@@ -209,7 +209,6 @@ final class MoneyTrail
         if ($left > 0.009) {
             CustomerDebt::create([
                 'customer_id' => $source->customer_id,
-                'branch_id' => $source->branch_id,
                 'user_id' => auth()->id(),
                 'source_type' => $source::class,
                 'source_id' => $source->getKey(),
@@ -247,7 +246,7 @@ final class MoneyTrail
     }
 
     /**
-     * Record money handed back (refund or change) with branch attribution.
+     * Record money handed back (refund or change).
      */
     public static function payOut(
         string $type,
@@ -260,7 +259,6 @@ final class MoneyTrail
         ?string $reference = null,
     ): PaymentToCustomer {
         return PaymentToCustomer::create([
-            'branch_id' => $invoice?->branch_id ?? $posSale?->branch_id,
             'user_id' => auth()->id(),
             'customer_id' => $customerId,
             'invoice_id' => $invoice?->id,

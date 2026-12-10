@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Models\AdjustmentReason;
-use App\Models\Branch;
 use App\Models\Product;
 use App\Models\Stock;
 use App\Models\StockAdjustment;
@@ -13,6 +12,8 @@ use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
+use Maatwebsite\Excel\Concerns\FromCollection;
+use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Facades\Excel;
 
 class StockController extends Controller
@@ -27,12 +28,11 @@ class StockController extends Controller
         $perPage = (int) ($request->input('perPage', 10));
         $dateFrom = $request->input('dateFrom');
         $dateTo = $request->input('dateTo');
-        $branchId = $request->input('branch_id');
         $stockStatus = $request->input('stock_status');
 
         // 2. Base Query with Relationships
-        // Stocks are loaded with their related product and branch to display names/SKUs.
-        $query = Stock::with(['product', 'branch']);
+        // Stocks are loaded with their related product to display names/SKUs.
+        $query = Stock::with('product');
 
         // 3. Apply Search Filter
         if ($search) {
@@ -41,14 +41,7 @@ class StockController extends Controller
                 $q->orWhereHas('product', fn ($sq) => $sq->where('name', 'ilike', "%{$search}%")
                     ->orWhere('sku', 'ilike', "%{$search}%")
                     ->orWhere('barcode', 'ilike', "%{$search}%"));
-                // Search by Branch name or code
-                $q->orWhereHas('branch', fn ($sq) => $sq->where('name', 'ilike', "%{$search}%")
-                    ->orWhere('code', 'ilike', "%{$search}%"));
             });
-        }
-
-        if ($branchId) {
-            $query->where('stocks.branch_id', $branchId);
         }
 
         if ($stockStatus === 'low') {
@@ -65,14 +58,14 @@ class StockController extends Controller
         }
 
         // 🟢 NEW: Calculate KPI Stats
-        $totalStockValue = \App\Models\Stock::join('products', 'stocks.product_id', '=', 'products.id')
+        $totalStockValue = Stock::join('products', 'stocks.product_id', '=', 'products.id')
             ->sum(DB::raw('stocks.current_stock * products.buying_price'));
 
-        $lowStockCount = \App\Models\Stock::whereColumn('current_stock', '<=', 'reorder_level')
+        $lowStockCount = Stock::whereColumn('current_stock', '<=', 'reorder_level')
             ->where('reorder_level', '>', 0)
             ->count();
 
-        $outOfStockCount = \App\Models\Stock::where('current_stock', 0)->count();
+        $outOfStockCount = Stock::where('current_stock', 0)->count();
 
         $stats = [
             'total_value' => $totalStockValue,
@@ -96,7 +89,6 @@ class StockController extends Controller
         }
 
         // 🛑 FIX: Fetch all necessary lookup data for the Stock Correction modal
-        $branches = Branch::all(['id', 'name']);
         // Fetch products, combining name and SKU for better search/selection in the frontend
         $products = Product::all(['id', 'name', 'sku'])->map(function ($product) {
             $product->name = "{$product->name} ({$product->sku})"; // Format: Product Name (SKU)
@@ -117,7 +109,6 @@ class StockController extends Controller
             return [
                 'id' => $stock->id,
                 'product_id' => $stock->product_id,
-                'branch_id' => $stock->branch_id,
                 'current_stock' => $stock->current_stock,
                 'reorder_level' => $stock->reorder_level,
                 'reorder_quantity' => $stock->reorder_quantity,
@@ -128,11 +119,6 @@ class StockController extends Controller
                     'id' => $stock->product->id,
                     'name' => $stock->product->name,
                     'sku' => $stock->product->sku,
-                ],
-                'branch' => [
-                    'id' => $stock->branch->id,
-                    'name' => $stock->branch->name,
-                    'code' => $stock->branch->code,
                 ],
                 'updated_at' => optional($stock->updated_at)->format('d M Y H:i'),
             ];
@@ -158,10 +144,10 @@ class StockController extends Controller
         // 8. Render Inertia Page
         return Inertia::render('stocks/index', [
             'stocks' => $stocks,
-            'filters' => $request->only(['search', 'perPage', 'dateFrom', 'dateTo', 'branch_id', 'stock_status']),
+            'filters' => $request->only(['search', 'perPage', 'dateFrom', 'dateTo', 'stock_status']),
             'totalCount' => $totalCount,
             'filteredCount' => $filteredCount,
-            'lookupData' => compact('branches', 'products', 'adjustmentReasons'),
+            'lookupData' => compact('products', 'adjustmentReasons'),
             'stats' => $stats,
         ]);
     }
@@ -175,7 +161,6 @@ class StockController extends Controller
 
         $entries = StockAdjustment::withoutGlobalScopes()
             ->where('product_id', $stock->product_id)
-            ->where('branch_id', $stock->branch_id)
             ->with(['user:id,name', 'adjustmentReason:id,name'])
             ->latest('id')
             ->limit(100)
@@ -198,7 +183,6 @@ class StockController extends Controller
 
         return response()->json([
             'product' => $stock->product?->only(['name', 'sku']),
-            'branch' => $stock->branch?->only(['name', 'code']),
             'current_stock' => (float) $stock->current_stock,
             'entries' => $entries,
         ]);
@@ -224,13 +208,13 @@ class StockController extends Controller
 
         return back()->with(
             'success',
-            "Reorder policy updated for {$stock->product?->name} at {$stock->branch?->name}."
+            "Reorder policy updated for {$stock->product?->name}."
         );
     }
 
     /**
      * Delete is NOT implemented for Stock records. They are deleted automatically
-     * when the linked Product or Branch is deleted (cascade).
+     * when the linked Product is deleted (cascade).
      * destroy() and bulkDelete() are omitted intentionally.
      */
 
@@ -241,7 +225,7 @@ class StockController extends Controller
      */
     public function exportSinglePdf(Stock $stock)
     {
-        $stock->load(['product', 'branch']);
+        $stock->load('product');
 
         $pdf = Pdf::loadView('stocks.stock-single-policy', compact('stock'))
             ->setPaper('a4', 'portrait');
@@ -254,10 +238,10 @@ class StockController extends Controller
      */
     public function exportSingleExcel(Stock $stock)
     {
-        $stock->load(['product', 'branch']);
+        $stock->load('product');
 
         return Excel::download(
-            new class($stock) implements \Maatwebsite\Excel\Concerns\FromCollection, \Maatwebsite\Excel\Concerns\WithHeadings
+            new class($stock) implements FromCollection, WithHeadings
             {
                 protected $stock;
 
@@ -273,7 +257,6 @@ class StockController extends Controller
 
                     return collect([[
                         'ID' => $this->stock->id,
-                        'Branch' => $this->stock->branch->name ?? 'N/A',
                         'Product' => $this->stock->product->name ?? 'N/A',
                         'SKU' => $this->stock->product->sku ?? 'N/A',
                         'Current Stock' => $this->stock->current_stock,
@@ -286,7 +269,7 @@ class StockController extends Controller
 
                 public function headings(): array
                 {
-                    return ['ID', 'Branch', 'Product', 'SKU', 'Current Stock', 'Reorder Level', 'Reorder Qty', 'Status', 'Last Updated'];
+                    return ['ID', 'Product', 'SKU', 'Current Stock', 'Reorder Level', 'Reorder Qty', 'Status', 'Last Updated'];
                 }
             },
             "stock_card_{$stock->id}.xlsx"
@@ -309,7 +292,7 @@ class StockController extends Controller
         $idArray = explode(',', $ids);
 
         $stocks = Stock::whereIn('id', $idArray)
-            ->with(['product', 'branch'])
+            ->with('product')
             ->get();
 
         if ($stocks->isEmpty()) {
@@ -338,7 +321,7 @@ class StockController extends Controller
         $idArray = explode(',', $ids);
 
         $stocks = Stock::whereIn('id', $idArray)
-            ->with(['product', 'branch'])
+            ->with('product')
             ->get();
 
         if ($stocks->isEmpty()) {
@@ -346,7 +329,7 @@ class StockController extends Controller
         }
 
         return Excel::download(
-            new class($stocks) implements \Maatwebsite\Excel\Concerns\FromCollection, \Maatwebsite\Excel\Concerns\WithHeadings
+            new class($stocks) implements FromCollection, WithHeadings
             {
                 protected $stocks;
 
@@ -359,7 +342,6 @@ class StockController extends Controller
                 {
                     return $this->stocks->map(fn ($stock) => [
                         'ID' => $stock->id,
-                        'Branch' => $stock->branch->name ?? 'N/A',
                         'Product' => $stock->product->name ?? 'N/A',
                         'SKU' => $stock->product->sku ?? 'N/A',
                         'Current Stock' => $stock->current_stock,
@@ -372,7 +354,7 @@ class StockController extends Controller
 
                 public function headings(): array
                 {
-                    return ['ID', 'Branch', 'Product', 'SKU', 'Current Stock', 'Reorder Level', 'Reorder Qty', 'Status', 'Last Updated'];
+                    return ['ID', 'Product', 'SKU', 'Current Stock', 'Reorder Level', 'Reorder Qty', 'Status', 'Last Updated'];
                 }
             },
             'inventory_report.xlsx'

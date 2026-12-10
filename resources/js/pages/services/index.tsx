@@ -130,7 +130,6 @@ export default function ServicesIndex({
     filteredCount: number;
     lookupData: {
         categories: Array<{ id: number; name: string }>;
-        branches: Array<{ id: number; name: string }>;
     };
     recipeOptions: Array<ServiceStockItem & { type?: string }>;
     stats: {

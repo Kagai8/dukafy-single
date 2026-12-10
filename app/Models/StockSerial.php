@@ -37,7 +37,6 @@ class StockSerial extends Model
 
     protected $fillable = [
         'product_id',
-        'branch_id',
         'serial_no',
         'status',
         'source_type',
@@ -61,11 +60,6 @@ class StockSerial extends Model
     public function product(): BelongsTo
     {
         return $this->belongsTo(Product::class);
-    }
-
-    public function branch(): BelongsTo
-    {
-        return $this->belongsTo(Branch::class);
     }
 
     public function posSaleItem(): BelongsTo

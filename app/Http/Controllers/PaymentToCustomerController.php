@@ -7,6 +7,9 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
+use Maatwebsite\Excel\Concerns\FromCollection;
+use Maatwebsite\Excel\Concerns\ShouldAutoSize;
+use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Facades\Excel;
 
 class PaymentToCustomerController extends Controller
@@ -18,14 +21,13 @@ class PaymentToCustomerController extends Controller
         $dateFrom = $request->input('dateFrom');
         $dateTo = $request->input('dateTo');
 
-        $query = PaymentToCustomer::with(['customer', 'branch', 'user', 'invoice', 'posSale']);
+        $query = PaymentToCustomer::with(['customer', 'user', 'invoice', 'posSale']);
 
         if ($search) {
             $query->where(function ($q) use ($search) {
                 $q->where('type', 'ilike', "%{$search}%")
                     ->orWhere('method', 'ilike', "%{$search}%")
                     ->orWhereHas('customer', fn ($sq) => $sq->where('name', 'ilike', "%{$search}%"))
-                    ->orWhereHas('branch', fn ($sq) => $sq->where('name', 'ilike', "%{$search}%"))
                     ->orWhereHas('user', fn ($sq) => $sq->where('name', 'ilike', "%{$search}%"));
             });
         }
@@ -70,7 +72,6 @@ class PaymentToCustomerController extends Controller
                 'method' => ucfirst($payment->method),
                 'notes' => $payment->notes,
                 'customer_name' => $payment->customer->name ?? 'Walk-in',
-                'branch_name' => $payment->branch->name ?? 'N/A',
                 'user_name' => $payment->user->name ?? 'System',
                 'source_label' => $sourceLabel,
             ];
@@ -106,7 +107,7 @@ class PaymentToCustomerController extends Controller
 
     public function exportPdf(PaymentToCustomer $payment)
     {
-        $payment->load(['customer', 'branch', 'user', 'invoice', 'posSale']);
+        $payment->load(['customer', 'user', 'invoice', 'posSale']);
         $pdf = Pdf::loadView('payments-to-customers.single-pdf', compact('payment'))
             ->setPaper('a5', 'landscape');
 
@@ -115,7 +116,7 @@ class PaymentToCustomerController extends Controller
 
     public function exportExcel(PaymentToCustomer $payment)
     {
-        return Excel::download(new class($payment) implements \Maatwebsite\Excel\Concerns\FromCollection, \Maatwebsite\Excel\Concerns\WithHeadings
+        return Excel::download(new class($payment) implements FromCollection, WithHeadings
         {
             protected $p;
 
@@ -151,7 +152,7 @@ class PaymentToCustomerController extends Controller
         }
 
         $payments = PaymentToCustomer::whereIn('id', $idArray)
-            ->with(['customer', 'branch', 'user'])
+            ->with(['customer', 'user'])
             ->latest()
             ->get();
 
@@ -169,11 +170,11 @@ class PaymentToCustomerController extends Controller
         }
 
         $payments = PaymentToCustomer::whereIn('id', $idArray)
-            ->with(['customer', 'branch', 'user'])
+            ->with(['customer', 'user'])
             ->latest()
             ->get();
 
-        return Excel::download(new class($payments) implements \Maatwebsite\Excel\Concerns\FromCollection, \Maatwebsite\Excel\Concerns\ShouldAutoSize, \Maatwebsite\Excel\Concerns\WithHeadings
+        return Excel::download(new class($payments) implements FromCollection, ShouldAutoSize, WithHeadings
         {
             protected $payments;
 
@@ -187,7 +188,6 @@ class PaymentToCustomerController extends Controller
                 return $this->payments->map(fn ($p) => [
                     $p->payment_date->format('Y-m-d'),
                     ucfirst($p->type),
-                    $p->branch->name ?? 'N/A',
                     $p->customer->name ?? 'Walk-in',
                     (float) $p->amount,
                     ucfirst($p->method),
@@ -198,7 +198,7 @@ class PaymentToCustomerController extends Controller
 
             public function headings(): array
             {
-                return ['Date', 'Type', 'Branch', 'Paid To', 'Amount', 'Method', 'Approved By', 'Notes'];
+                return ['Date', 'Type', 'Paid To', 'Amount', 'Method', 'Approved By', 'Notes'];
             }
         }, 'Outgoing_Payments_Register.xlsx');
     }

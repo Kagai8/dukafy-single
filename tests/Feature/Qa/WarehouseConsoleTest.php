@@ -2,7 +2,7 @@
 
 namespace Tests\Feature\Qa;
 
-use App\Models\Branch;
+use App\Models\CompanySetting;
 use App\Models\Role;
 use App\Models\User;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -20,8 +20,10 @@ class WarehouseConsoleTest extends QaTestCase
         );
     }
 
-    public function test_the_form_only_offers_the_checkbox_when_a_warehouse_branch_exists(): void
+    public function test_the_form_only_offers_the_checkbox_when_the_warehousing_module_is_on(): void
     {
+        CompanySetting::setModule(CompanySetting::MODULE_WAREHOUSING, false);
+
         $this->actingAs($this->admin)
             ->get('/users')
             ->assertOk()
@@ -29,10 +31,7 @@ class WarehouseConsoleTest extends QaTestCase
                 ->where('warehouseAvailable', false)
             );
 
-        $this->warehouse->update([
-            'warehouse_pack' => Branch::WAREHOUSE_PACK_STANDARD,
-            'warehouse_features' => Branch::warehousePackFeatures(Branch::WAREHOUSE_PACK_STANDARD),
-        ]);
+        CompanySetting::setModule(CompanySetting::MODULE_WAREHOUSING, true);
 
         $this->actingAs($this->admin)
             ->get('/users')
@@ -52,7 +51,6 @@ class WarehouseConsoleTest extends QaTestCase
             'password' => 'password-123',
             'password_confirmation' => 'password-123',
             'role_id' => $role->id,
-            'branch_id' => $this->warehouse->id,
             'warehouse_console' => false,
         ])->assertRedirect('/users');
 
@@ -71,7 +69,6 @@ class WarehouseConsoleTest extends QaTestCase
             'password' => 'password-123',
             'password_confirmation' => 'password-123',
             'role_id' => $role->id,
-            'branch_id' => $this->warehouse->id,
             'warehouse_console' => false,
         ])->assertRedirect('/users');
 
@@ -81,7 +78,6 @@ class WarehouseConsoleTest extends QaTestCase
             'password' => 'password-123',
             'password_confirmation' => 'password-123',
             'role_id' => $role->id,
-            'branch_id' => $this->warehouse->id,
             'warehouse_console' => true,
         ])->assertRedirect('/users');
 
@@ -93,28 +89,12 @@ class WarehouseConsoleTest extends QaTestCase
         );
     }
 
-    public function test_ticking_the_box_on_a_branch_without_warehousing_warns(): void
-    {
-        $role = $this->clerkRole();
-
-        $this->actingAs($this->admin)->post('/users', [
-            'name' => 'QA Stranded Clerk',
-            'email' => 'qa.stranded.clerk@example.test',
-            'password' => 'password-123',
-            'password_confirmation' => 'password-123',
-            'role_id' => $role->id,
-            'branch_id' => $this->branch->id,
-            'warehouse_console' => true,
-        ])->assertSessionHas('warning');
-    }
-
     public function test_promoting_a_user_to_super_administrator_forces_the_flag_on(): void
     {
         $user = User::create([
             'name' => 'QA Promote Me',
             'email' => 'qa.promote.me@example.test',
             'password' => 'password-123',
-            'branch_id' => $this->branch->id,
             'warehouse_console' => false,
         ]);
 
@@ -122,7 +102,6 @@ class WarehouseConsoleTest extends QaTestCase
             'name' => $user->name,
             'email' => $user->email,
             'role_id' => Role::firstWhere('name', 'super-administrator')->id,
-            'branch_id' => $user->branch_id,
             'warehouse_console' => false,
         ])->assertRedirect();
 

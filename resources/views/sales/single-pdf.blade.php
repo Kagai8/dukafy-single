@@ -1,7 +1,6 @@
 <x-pdf-layout
     doc-title="Sales Receipt"
     :doc-ref="$sale->reference_no"
-    :branch="$sale->branch"
     footer-note="Thank you for your business!">
     <x-slot:styles>
         /* PAYMENT STATUS BADGES */

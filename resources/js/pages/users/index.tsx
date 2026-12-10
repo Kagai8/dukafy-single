@@ -22,13 +22,7 @@ import { PageHeader } from '@/components/page-header';
 import { StatCard, StatStrip } from '@/components/stat-strip';
 import Pagination from '@/components/ui/pagination';
 import { type BreadcrumbItem } from '@/types';
-import {
-    Store as BranchIcon,
-    ShieldCheck,
-    UserCheck,
-    Users as UsersIcon,
-    UserX,
-} from 'lucide-react'; // Removed CirclePlus since it's now inside the modal config
+import { ShieldCheck, UserCheck, Users as UsersIcon } from 'lucide-react'; // Removed CirclePlus since it's now inside the modal config
 import { UserSummary } from './UserSummary';
 
 // 🟢 Updated Breadcrumbs
@@ -49,9 +43,7 @@ interface User {
     name: string;
     email: string;
     role_id: number;
-    branch_id: number;
     role_name: string;
-    branch_name: string;
     warehouse_console: boolean;
     email_verified_at: string | null;
     two_factor_confirmed: boolean;
@@ -65,7 +57,6 @@ interface UserForm {
     password?: string; // Optional for edit mode
     password_confirmation?: string; // Optional for edit mode
     role_id: string;
-    branch_id: string;
     warehouse_console: boolean;
 
     _method?: 'POST' | 'PUT';
@@ -85,14 +76,12 @@ interface FilterProps {
     dateFrom?: string | null;
     dateTo?: string | null;
     role_id?: string | null;
-    branch_id?: string | null;
     status?: string | null;
 }
 
 // 🟢 Lookup data provided by the controller
 type LookupData = {
     roles: Array<{ id: number; name: string }>;
-    branches: Array<{ id: number; name: string }>;
 };
 
 interface IndexProps {
@@ -105,8 +94,6 @@ interface IndexProps {
     stats: {
         total: number;
         active: number;
-        assigned: number;
-        unassigned: number;
     };
     warehouseAvailable: boolean;
 }
@@ -146,7 +133,6 @@ export default function Index({
             password: '',
             password_confirmation: '',
             role_id: '',
-            branch_id: '',
             warehouse_console: false,
         });
 
@@ -157,7 +143,6 @@ export default function Index({
         dateFrom: filters.dateFrom || null,
         dateTo: filters.dateTo || null,
         role_id: filters.role_id || '',
-        branch_id: filters.branch_id || '',
         status: filters.status || '',
     });
 
@@ -173,7 +158,6 @@ export default function Index({
                 'dateFrom',
                 'dateTo',
                 'role_id',
-                'branch_id',
                 'status',
             ] as const
         ).forEach((key) => {
@@ -192,7 +176,6 @@ export default function Index({
             dateFrom: query.dateFrom ?? null,
             dateTo: query.dateTo ?? null,
             role_id: query.role_id ?? '',
-            branch_id: query.branch_id ?? '',
             status: query.status ?? '',
         });
     };
@@ -208,20 +191,6 @@ export default function Index({
                 ...lookupData.roles.map((role) => ({
                     label: role.name,
                     value: String(role.id),
-                })),
-            ],
-        },
-        {
-            type: 'select',
-            key: 'branch_id',
-            label: 'Branch',
-            placeholder: 'Any branch',
-            options: [
-                { label: 'Any branch', value: '' },
-                { label: 'Unassigned', value: 'unassigned' },
-                ...lookupData.branches.map((branch) => ({
-                    label: branch.name,
-                    value: String(branch.id),
                 })),
             ],
         },
@@ -246,13 +215,11 @@ export default function Index({
 
     const activeFilterCount =
         (filtersForm.role_id ? 1 : 0) +
-        (filtersForm.branch_id ? 1 : 0) +
         (filtersForm.status ? 1 : 0) +
         (filtersForm.dateFrom || filtersForm.dateTo ? 1 : 0);
 
     const drawerValues: FilterValues = {
         role_id: filtersForm.role_id || '',
-        branch_id: filtersForm.branch_id || '',
         status: filtersForm.status || '',
         dateFrom: filtersForm.dateFrom || '',
         dateTo: filtersForm.dateTo || '',
@@ -261,10 +228,9 @@ export default function Index({
     const userPresets: { name: string; query: Record<string, string> }[] = [
         { name: 'Active users', query: { status: 'active' } },
         { name: 'Inactive users', query: { status: 'inactive' } },
-        { name: 'Unassigned branch', query: { branch_id: 'unassigned' } },
     ];
 
-    // The Warehousing section only exists while at least one branch runs a pack.
+    // The Warehousing section only exists while the module is enabled.
     const modalFields = useMemo(
         () =>
             UserModalFormConfig.fields.filter(
@@ -302,7 +268,6 @@ export default function Index({
                 name: user.name,
                 email: user.email,
                 role_id: String(user.role_id),
-                branch_id: String(user.branch_id),
                 warehouse_console: Boolean(user.warehouse_console),
                 // Password fields are intentionally left blank for security/UI
                 password: '',
@@ -393,7 +358,6 @@ export default function Index({
             dateFrom: next.dateFrom || '',
             dateTo: next.dateTo || '',
             role_id: next.role_id || '',
-            branch_id: next.branch_id || '',
             status: next.status || '',
         });
         router.get(route('users.index'), buildQuery(values), {
@@ -522,7 +486,7 @@ export default function Index({
                     title="Users"
                     count={totalCount}
                     crumbs={breadcrumbs}
-                    description="Everyone who signs in to Duka-Fy, with the role and branch they work in. Suspend access here when someone leaves."
+                    description="Everyone who signs in to Duka-Fy and the role they work in. Suspend access here when someone leaves."
                     actions={
                         <ComplexModalForm
                             key={
@@ -539,7 +503,7 @@ export default function Index({
                             }
                             description={
                                 mode === 'view'
-                                    ? 'Sign-in details, role and branch access for this account.'
+                                    ? 'Sign-in details and role access for this account.'
                                     : UserModalFormConfig.description
                             }
                             fields={mode === 'view' ? [] : modalFields}
@@ -602,20 +566,6 @@ export default function Index({
                         icon={UserCheck}
                         tone="success"
                     />
-                    <StatCard
-                        label="Assigned"
-                        value={stats.assigned.toLocaleString()}
-                        hint="Tied to a specific branch"
-                        icon={BranchIcon}
-                        tone="info"
-                    />
-                    <StatCard
-                        label="Unassigned"
-                        value={stats.unassigned.toLocaleString()}
-                        hint="No branch set — review access"
-                        icon={UserX}
-                        tone="warning"
-                    />
                 </StatStrip>
 
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
@@ -624,8 +574,8 @@ export default function Index({
                             User directory
                         </h2>
                         <p className="mt-0.5 max-w-2xl text-xs text-muted-foreground">
-                            Search by name, email, role or branch, then open a
-                            user to view or edit their access.
+                            Search by name, email or role, then open a user to
+                            view or edit their access.
                         </p>
                     </div>
                     <Link
@@ -640,7 +590,7 @@ export default function Index({
                 <ModuleToolbar
                     search={filtersForm.search}
                     onSearchChange={handleSearchChange}
-                    searchPlaceholder="Search user by name, email, role or branch…"
+                    searchPlaceholder="Search user by name, email or role…"
                     onClear={handleReset}
                     activeFilterCount={activeFilterCount}
                     onOpenFilters={() => setFilterDrawerOpen(true)}
@@ -692,7 +642,7 @@ export default function Index({
                 open={filterDrawerOpen}
                 onOpenChange={setFilterDrawerOpen}
                 title="Filter users"
-                description="Narrow the team by role, branch, account status or when they were added."
+                description="Narrow the team by role, account status or when they were added."
                 fields={filterFields}
                 value={drawerValues}
                 onApply={handleApplyFilters}

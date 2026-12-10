@@ -1,11 +1,9 @@
 import { type SharedData } from '@/types';
 import { Link, usePage } from '@inertiajs/react';
 import {
-    ArrowLeftRight,
     ArrowRight,
     BarChart3,
     Boxes as BoxesIcon,
-    Store as BranchIcon,
     Building2,
     Car,
     ChevronDown,
@@ -53,7 +51,7 @@ export interface NavChild {
     permission?: string | string[];
     /** Business catalogue this entry belongs to. */
     capability?: 'products' | 'services' | 'recipes';
-    /** Hidden once every branch in scope runs a warehouse pack. */
+    /** Hidden when the warehousing board replaces this entry. */
     hiddenWhenPackOnly?: boolean;
     /** Permission that keeps the child visible despite `hiddenWhenPackOnly`. */
     packOnlyException?: string;
@@ -67,7 +65,7 @@ export interface NavItem {
     requiresWarehouse?: boolean;
     /** Business catalogue this entry belongs to. */
     capability?: 'products' | 'services' | 'recipes';
-    /** Hidden once every branch in scope runs a warehouse pack. */
+    /** Hidden when the warehousing board replaces this entry. */
     hiddenWhenPackOnly?: boolean;
     children?: NavChild[];
 }
@@ -145,22 +143,6 @@ export const navItems: NavItem[] = [
                 permission: 'access-stock-adjustments',
                 capability: 'products',
             },
-            {
-                title: 'Stock Transfers',
-                href: '/stock-transfers',
-                icon: ArrowLeftRight,
-                permission: 'access-stock-transfers',
-                capability: 'products',
-                hiddenWhenPackOnly: true,
-            },
-            {
-                title: 'Transfer Items',
-                href: '/stock-transfer-items',
-                icon: ListChecks,
-                permission: 'access-stock-transfer-reports',
-                capability: 'products',
-                hiddenWhenPackOnly: true,
-            },
         ],
     },
     {
@@ -171,7 +153,6 @@ export const navItems: NavItem[] = [
         capability: 'products',
         permission: [
             'access-general-stock',
-            'access-stock-transfers',
             'access-purchase-orders',
             'access-supplier-returns',
             'access-warehousing',
@@ -238,6 +219,16 @@ export const navItems: NavItem[] = [
                 href: '/invoices',
                 icon: ReceiptText,
                 permission: 'access-invoices',
+            },
+            {
+                title: 'Deliveries',
+                href: '/deliveries',
+                icon: Truck,
+                permission: [
+                    'access-invoices',
+                    'access-warehousing',
+                    'access-sales',
+                ],
             },
             {
                 title: 'Returns',
@@ -329,12 +320,6 @@ export const navItems: NavItem[] = [
                 icon: Palette,
             },
             {
-                title: 'Branches',
-                href: '/branches',
-                icon: BranchIcon,
-                permission: 'access-branches',
-            },
-            {
                 title: 'Users',
                 href: '/users',
                 icon: UsersIcon,
@@ -373,12 +358,6 @@ interface ShellProps {
         permissions?: string[];
         roles?: string[] | null;
     };
-    inventoryConfig?: {
-        userContext?: {
-            branch_name?: string | null;
-            branch_address?: string | null;
-        } | null;
-    };
     warehousing?: {
         entitled?: boolean;
         pack_only?: boolean;
@@ -393,7 +372,7 @@ interface ShellProps {
 
 export function AppSidebar() {
     const page = usePage<SharedData & ShellProps>();
-    const { auth, inventoryConfig, supportEmail } = page.props;
+    const { auth, supportEmail } = page.props;
     const warehouseEntitled = page.props.warehousing?.entitled ?? false;
     const packOnly = page.props.warehousing?.pack_only ?? false;
     const catalogue: Record<'products' | 'services' | 'recipes', boolean> = {
@@ -406,8 +385,6 @@ export function AppSidebar() {
     const url = page.url;
     const permissions = auth.permissions ?? [];
     const isSuperAdmin = auth.roles?.includes('super-administrator') ?? false;
-    const branchName = inventoryConfig?.userContext?.branch_name;
-    const branchAddress = inventoryConfig?.userContext?.branch_address;
 
     const [isMobileOpen, setIsMobileOpen] = useState(false);
     const closeMobile = () => setIsMobileOpen(false);
@@ -563,31 +540,6 @@ export function AppSidebar() {
                         <X className="h-4 w-4" />
                     </button>
                 </div>
-
-                {canSee('access-branches') && (
-                    <Link
-                        href="/branches"
-                        onClick={closeMobile}
-                        title="Switch branch"
-                        className="sidebar-branch group mx-4 mb-5 flex items-center gap-2.5 rounded-2xl border border-sidebar-border bg-card px-3 py-2.5 shadow-[0_1px_2px_rgba(16,35,26,0.04)] transition-colors hover:border-primary/40"
-                    >
-                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-secondary text-primary">
-                            <BranchIcon className="h-4 w-4" />
-                        </span>
-                        <span className="sidebar-label flex min-w-0 flex-1 flex-col leading-tight">
-                            <span className="truncate text-[12.5px] font-semibold text-foreground">
-                                {branchName ?? 'All branches'}
-                            </span>
-                            <span className="truncate text-[10.5px] text-muted-foreground">
-                                {branchAddress ||
-                                    (branchName
-                                        ? 'Active branch'
-                                        : 'Choose a branch')}
-                            </span>
-                        </span>
-                        <ChevronDown className="sidebar-rail-hide h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform group-hover:text-primary" />
-                    </Link>
-                )}
 
                 <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 pb-4">
                     {visibleItems.map((item) => {

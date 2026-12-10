@@ -30,7 +30,7 @@ export const PAYMENT_METHOD_CARDS: PaymentMethodCardMeta[] = [
         label: 'Card',
         tagline: 'Pesapal, ECR bridge or manual terminal',
         description:
-            'Charge on Pesapal’s secure card page, drive a bank card terminal through the local ECR bridge, or record an approval code from any terminal. One mode per branch.',
+            'Charge on Pesapal’s secure card page, drive a bank card terminal through the local ECR bridge, or record an approval code from any terminal. One mode per store.',
         icon: CreditCard,
     },
     {
@@ -38,7 +38,7 @@ export const PAYMENT_METHOD_CARDS: PaymentMethodCardMeta[] = [
         label: 'M-Pesa',
         tagline: 'Paybill or Buy Goods',
         description:
-            'Each branch runs its own Daraja app. Supports Paybill with an account number and Buy Goods Tills, with STK push and callback confirmation.',
+            'The store runs its own Daraja app. Supports Paybill with an account number and Buy Goods Tills, with STK push and callback confirmation.',
         icon: Smartphone,
     },
 ];
@@ -92,7 +92,7 @@ const MPESA_FIELDS: FieldProps[] = [
         name: 'account_number',
         label: 'Default account number',
         type: 'text',
-        placeholder: 'e.g. INVOICE or the branch code',
+        placeholder: 'e.g. INVOICE or the store code',
         hint: 'Sent as AccountReference. Keep it under 12 characters.',
         colSpan: 2,
         visibleWhen: (values) => values.type === 'paybill',
@@ -303,7 +303,7 @@ export const PAYMENT_METHOD_COPY: Record<
     mpesa: {
         title: 'M-Pesa (Daraja)',
         description:
-            'Credentials, shortcode, account type and callback stay with this branch. Changes apply to the next counter transaction without a redeploy.',
+            'Credentials, shortcode, account type and callback stay with this store. Changes apply to the next counter transaction without a redeploy.',
         submit: 'Save M-Pesa settings',
     },
 };

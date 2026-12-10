@@ -3,10 +3,10 @@
 namespace App\Models;
 
 use App\Models\Concerns\LogsActivity;
-use App\Models\Scopes\BranchScope;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 
 /**
@@ -17,22 +17,20 @@ use Illuminate\Support\Facades\Auth;
  * @property int $id
  * @property int|null $invoice_id
  * @property int $user_id
- * @property int $branch_id
  * @property float $amount
  * @property string $method
  * @property string $type
  * @property string|null $transaction_ref
- * @property \Illuminate\Support\Carbon $payment_date
- * @property \Illuminate\Support\Carbon|null $created_at
- * @property \Illuminate\Support\Carbon|null $updated_at
+ * @property Carbon $payment_date
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
  * @property string|null $payment_group_id
  * @property string|null $payable_type
  * @property int|null $payable_id
  * @property string|null $method_type
  * @property int|null $method_id
  * @property string $status
- * @property-read \App\Models\Branch|null $branch
- * @property-read \App\Models\User|null $user
+ * @property-read User|null $user
  *
  * @method static \Illuminate\Database\Eloquent\Builder<static> newModelQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static> newQuery()
@@ -53,7 +51,6 @@ class Payment extends Model
     use LogsActivity;
 
     protected $fillable = [
-        'branch_id',
         'user_id',
 
         // Polymorphic Links (What is being paid?)
@@ -87,14 +84,9 @@ class Payment extends Model
 
     protected static function booted()
     {
-        static::addGlobalScope(new BranchScope);
-
         static::creating(function ($model) {
             $user = Auth::user();
             if ($user) {
-                if (empty($model->branch_id) && ! $user->is_global_user) {
-                    $model->branch_id = $user->branch_id;
-                }
                 if (empty($model->user_id)) {
                     $model->user_id = $user->id;
                 }
@@ -110,7 +102,7 @@ class Payment extends Model
     // --- Relationships ---
 
     /**
-     * @return MorphTo<\Illuminate\Database\Eloquent\Model, $this>
+     * @return MorphTo<Model, $this>
      */
     /**
      * Get the entity being paid (Invoice, Debt, etc.)
@@ -121,7 +113,7 @@ class Payment extends Model
     }
 
     /**
-     * @return MorphTo<\Illuminate\Database\Eloquent\Model, $this>
+     * @return MorphTo<Model, $this>
      */
     /**
      * Get the specific payment details (MpesaTransaction, CardTransaction, etc.)
@@ -132,18 +124,10 @@ class Payment extends Model
     }
 
     /**
-     * @return BelongsTo<\App\Models\User, $this>
+     * @return BelongsTo<User, $this>
      */
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
-    }
-
-    /**
-     * @return BelongsTo<\App\Models\Branch, $this>
-     */
-    public function branch(): BelongsTo
-    {
-        return $this->belongsTo(Branch::class);
     }
 }

@@ -409,7 +409,7 @@ export default function Index({
     const handleBulkDelete = (ids: number[]) => {
         if (!ids.length) return toast.error('No suppliers selected'); // 🟢 Update message
 
-        // 🟢 Branch the IDs and show the custom confirmation modal
+        // 🟢 Collect the IDs and show the custom confirmation modal
         setSuppliersToBulkDeleteIds(ids); // 🟢 Update entity
         setShowBulkDeleteModal(true);
     };

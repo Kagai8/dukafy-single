@@ -532,10 +532,10 @@ export default function Index({
                                         Warehousing
                                     </p>
                                     <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-                                        The warehousing board, branch packs,
+                                        The warehousing board, store packs,
                                         expected deliveries, docks, cycle counts
                                         and team tasks. Off hides it everywhere;
-                                        branch settings are kept.
+                                        store settings are kept.
                                     </p>
                                 </div>
                             </div>

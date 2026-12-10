@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphOne;
+use Illuminate\Support\Carbon;
 
 /**
  * App\Models\DebtRepayment
@@ -13,18 +14,17 @@ use Illuminate\Database\Eloquent\Relations\MorphOne;
  * QA-GENERATED: generated from the live schema. Re-run the generator after a migration.
  *
  * @property int $id
- * @property int $branch_id
  * @property int $user_id
  * @property int $customer_id
  * @property string $receipt_number
  * @property float $amount_paid
- * @property \Illuminate\Support\Carbon $payment_date
+ * @property Carbon $payment_date
  * @property string|null $notes
- * @property \Illuminate\Support\Carbon|null $created_at
- * @property \Illuminate\Support\Carbon|null $updated_at
- * @property-read \App\Models\Customer|null $customer
- * @property-read \App\Models\Payment|null $payment
- * @property-read \App\Models\User|null $user
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
+ * @property-read Customer|null $customer
+ * @property-read Payment|null $payment
+ * @property-read User|null $user
  *
  * @method static \Illuminate\Database\Eloquent\Builder<static> newModelQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static> newQuery()
@@ -39,7 +39,6 @@ class DebtRepayment extends Model
     use HasFactory;
 
     protected $fillable = [
-        'branch_id',
         'user_id',
         'customer_id',
         'receipt_number',
@@ -54,7 +53,7 @@ class DebtRepayment extends Model
     ];
 
     /**
-     * @return BelongsTo<\App\Models\Customer, $this>
+     * @return BelongsTo<Customer, $this>
      */
     /**
      * The Customer who made this payment.
@@ -65,7 +64,7 @@ class DebtRepayment extends Model
     }
 
     /**
-     * @return BelongsTo<\App\Models\User, $this>
+     * @return BelongsTo<User, $this>
      */
     /**
      * The Cashier/User who recorded it.
@@ -76,7 +75,7 @@ class DebtRepayment extends Model
     }
 
     /**
-     * @return MorphOne<\App\Models\Payment, $this>
+     * @return MorphOne<Payment, $this>
      */
     /**
      * Link to the actual Money Transaction (Payment table).

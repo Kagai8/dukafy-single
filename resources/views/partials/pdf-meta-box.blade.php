@@ -10,7 +10,7 @@
         $roleDisplay = $user->role->label ?? $user->role->name ?? 'N/A';
     }
 
-    $branchDisplay = $branch->name ?? ($user->branch->name ?? 'Head Office');
+    $branchDisplay = $branch->name ?? \App\Models\CompanySetting::active()?->name ?? 'Store';
 @endphp
 
 <div class="meta-box">
@@ -25,7 +25,7 @@
                 {{ $roleDisplay }}
             </td>
             <td width="25%">
-                <strong>Branch / Branch:</strong><br>
+                <strong>Store:</strong><br>
                 {{ $branchDisplay }}
             </td>
             <td width="25%" align="right">

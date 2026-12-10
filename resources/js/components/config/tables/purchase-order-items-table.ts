@@ -15,7 +15,6 @@ export const PurchaseOrderItemTableConfig = {
             type: 'tag-status',
         },
         { key: 'supplier', label: 'Supplier', sortable: true },
-        { key: 'branch', label: 'Branch', sortable: true },
         { key: 'product_name', label: 'Product', sortable: true },
         { key: 'sku', label: 'SKU', sortable: true },
         {

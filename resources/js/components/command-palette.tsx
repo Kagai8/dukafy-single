@@ -15,7 +15,6 @@ import { type SharedData } from '@/types';
 import { router, usePage } from '@inertiajs/react';
 import {
     ArrowRight,
-    Building2,
     CornerDownLeft,
     FileText,
     Moon,
@@ -540,19 +539,6 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                                     </span>
                                     <span className="ml-auto text-[11.5px] text-muted-foreground">
                                         POS
-                                    </span>
-                                </CommandItem>
-                            )}
-                            {canSee('access-branches') && (
-                                <CommandItem
-                                    value="switch branch location"
-                                    onSelect={() => go('/branches')}
-                                >
-                                    <IconTile>
-                                        <Building2 />
-                                    </IconTile>
-                                    <span className="text-[13.5px] font-medium text-foreground">
-                                        Switch branch
                                     </span>
                                 </CommandItem>
                             )}

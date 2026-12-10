@@ -2,7 +2,6 @@
 
 namespace Tests\Feature\Qa;
 
-use App\Models\Branch;
 use App\Models\CompanySetting;
 use App\Models\Role;
 use App\Models\User;
@@ -13,33 +12,22 @@ use Inertia\Testing\AssertableInertia as Assert;
  */
 class CompanyModulesTest extends QaTestCase
 {
-    protected function grantPack(): void
-    {
-        $this->warehouse->update([
-            'warehouse_pack' => Branch::WAREHOUSE_PACK_STANDARD,
-            'warehouse_features' => Branch::warehousePackFeatures(Branch::WAREHOUSE_PACK_STANDARD),
-        ]);
-    }
-
     public function test_warehousing_is_on_by_default_when_no_profile_exists(): void
     {
         $this->assertTrue(CompanySetting::moduleOn(CompanySetting::MODULE_WAREHOUSING));
 
-        $this->grantPack();
+        $this->actingAs($this->admin)->get('/warehousing')->assertOk();
 
         $this->actingAs($this->admin)
-            ->get('/branches')
+            ->get('/company-settings')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->where('warehousing.enabled', true)
-                ->where('warehousing.entitled', true)
+                ->where('modules.warehousing', true)
             );
     }
 
-    public function test_switching_warehousing_off_closes_the_board_and_keeps_branch_data(): void
+    public function test_switching_warehousing_off_closes_the_board(): void
     {
-        $this->grantPack();
-
         $this->actingAs($this->admin)
             ->post('/company-settings/modules', [
                 'module' => CompanySetting::MODULE_WAREHOUSING,
@@ -48,21 +36,8 @@ class CompanyModulesTest extends QaTestCase
             ->assertRedirect();
 
         $this->assertFalse(CompanySetting::moduleOn(CompanySetting::MODULE_WAREHOUSING));
-        $this->assertSame(
-            Branch::WAREHOUSE_PACK_STANDARD,
-            $this->warehouse->fresh()->warehouse_pack,
-            'Branch pack settings must survive a module switch.'
-        );
 
         $this->actingAs($this->admin)->get('/warehousing')->assertForbidden();
-
-        $this->actingAs($this->admin)
-            ->get('/branches')
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->where('warehousing.enabled', false)
-                ->where('warehousing.entitled', false)
-            );
 
         $this->actingAs($this->admin)
             ->get('/users')
@@ -99,7 +74,6 @@ class CompanyModulesTest extends QaTestCase
             'name' => 'QA Limited Clerk',
             'email' => 'qa.limited.clerk@example.test',
             'password' => 'password-123',
-            'branch_id' => $this->branch->id,
         ]);
         $user->assignRole($role);
 

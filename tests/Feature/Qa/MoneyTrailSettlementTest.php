@@ -2,13 +2,15 @@
 
 namespace Tests\Feature\Qa;
 
-use App\Models\BranchPaymentSetting;
 use App\Models\CardTransaction;
 use App\Models\CustomerDebt;
+use App\Models\CustomerReturn;
+use App\Models\DebtRepayment;
 use App\Models\Invoice;
 use App\Models\MpesaTransaction;
 use App\Models\Payment;
 use App\Models\PaymentAttempt;
+use App\Models\PaymentSetting;
 use App\Models\PosSale;
 use App\Models\Sale;
 
@@ -92,7 +94,7 @@ class MoneyTrailSettlementTest extends QaTestCase
         ])->assertSessionHas('success');
 
         $payments = Payment::withoutGlobalScopes()
-            ->where('payable_type', \App\Models\DebtRepayment::class)
+            ->where('payable_type', DebtRepayment::class)
             ->orderBy('id')
             ->get();
 
@@ -154,8 +156,7 @@ class MoneyTrailSettlementTest extends QaTestCase
 
     public function test_confirmed_mpesa_amount_must_match_the_payment(): void
     {
-        BranchPaymentSetting::create([
-            'branch_id' => $this->admin->branch_id,
+        PaymentSetting::create([
             'method' => 'mpesa',
             'provider' => 'mpesa',
             'type' => 'till',
@@ -238,10 +239,9 @@ class MoneyTrailSettlementTest extends QaTestCase
 
         $sale = PosSale::withoutGlobalScopes()->latest('id')->firstOrFail();
         $item = $sale->items()->firstOrFail();
-        $before = $this->qty($this->productA, $this->warehouse);
+        $before = $this->qty($this->productA);
 
         $this->actingAs($this->admin)->post(route('returns.store'), [
-            'branch_id' => $sale->branch_id,
             'source_type' => 'pos',
             'source_id' => $sale->id,
             'settlement' => 'credit_note',
@@ -254,7 +254,7 @@ class MoneyTrailSettlementTest extends QaTestCase
             ]],
         ])->assertSessionHas('success');
 
-        $return = \App\Models\CustomerReturn::withoutGlobalScopes()->latest('id')->firstOrFail();
+        $return = CustomerReturn::withoutGlobalScopes()->latest('id')->firstOrFail();
         $debt = CustomerDebt::withoutGlobalScopes()
             ->where('source_type', PosSale::class)
             ->where('source_id', $sale->id)
@@ -262,7 +262,7 @@ class MoneyTrailSettlementTest extends QaTestCase
 
         $this->assertEquals(100, (float) $return->debt_reduced_amount);
         $this->assertEquals(100, (float) $debt->balance);
-        $this->assertSame($before + 1, $this->qty($this->productA, $this->warehouse));
+        $this->assertSame($before + 1, $this->qty($this->productA));
 
         $this->actingAs($this->admin)
             ->post(route('returns.cancel', $return))
@@ -271,13 +271,12 @@ class MoneyTrailSettlementTest extends QaTestCase
         $debt->refresh();
         $this->assertEquals(200, (float) $debt->balance);
         $this->assertSame('active', $debt->status);
-        $this->assertSame($before, $this->qty($this->productA, $this->warehouse));
+        $this->assertSame($before, $this->qty($this->productA));
     }
 
     public function test_debt_repayment_claims_a_confirmed_card_order_only_once(): void
     {
-        BranchPaymentSetting::create([
-            'branch_id' => $this->admin->branch_id,
+        PaymentSetting::create([
             'method' => 'card',
             'provider' => 'pesapal',
             'environment' => 'sandbox',
@@ -293,7 +292,6 @@ class MoneyTrailSettlementTest extends QaTestCase
         $this->postInvoice($invoice);
 
         $attempt = PaymentAttempt::create([
-            'branch_id' => $this->admin->branch_id,
             'method' => 'card',
             'provider' => 'pesapal',
             'amount' => 200,

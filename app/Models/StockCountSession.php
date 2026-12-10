@@ -2,13 +2,12 @@
 
 namespace App\Models;
 
-use App\Models\Scopes\BranchScope;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
- * One counting run over a bin, a zone or the whole branch.
+ * One counting run over a bin, a zone or the whole store.
  *
  * Lines hold the blind snapshot taken when the sheet was printed; posting
  * writes each difference through the stock ledger and stamps posted_at.
@@ -30,7 +29,6 @@ class StockCountSession extends Model
     public const STATUS_CANCELLED = 'cancelled';
 
     protected $fillable = [
-        'branch_id',
         'reference',
         'scope',
         'warehouse_location_id',
@@ -47,16 +45,14 @@ class StockCountSession extends Model
 
     protected static function booted(): void
     {
-        static::addGlobalScope(new BranchScope);
-
         static::creating(function (StockCountSession $session) {
             $session->reference ??= static::nextReference();
         });
     }
 
     /**
-     * Next free count reference for the year, ignoring branch scope so two
-     * branches counting at once cannot be handed the same sheet number.
+     * Next free count reference for the year so two counting runs cannot be
+     * handed the same sheet number.
      */
     public static function nextReference(?string $year = null): string
     {
@@ -70,11 +66,6 @@ class StockCountSession extends Model
             ->max() ?? 0;
 
         return $prefix.str_pad((string) ($highest + 1), 5, '0', STR_PAD_LEFT);
-    }
-
-    public function branch(): BelongsTo
-    {
-        return $this->belongsTo(Branch::class);
     }
 
     public function location(): BelongsTo

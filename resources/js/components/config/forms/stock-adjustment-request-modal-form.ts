@@ -16,16 +16,6 @@ const fields: FieldProps[] = [
         type: 'hidden',
     },
     {
-        id: 'adjustment-branch',
-        key: 'branch_id',
-        name: 'branch_id',
-        label: 'Branch *',
-        type: 'single-select',
-        optionsSource: 'branches',
-        placeholder: 'Select branch',
-        autoFocus: true,
-    },
-    {
         id: 'adjustment-product',
         key: 'product_id',
         name: 'product_id',
@@ -33,6 +23,7 @@ const fields: FieldProps[] = [
         type: 'single-select',
         optionsSource: 'products',
         placeholder: 'Select product',
+        autoFocus: true,
     },
     {
         id: 'current-stock-display',
@@ -41,7 +32,7 @@ const fields: FieldProps[] = [
         label: 'Current stock on hand',
         type: 'text',
         readOnly: true,
-        hint: 'Stock already at the selected branch. Read-only.',
+        hint: 'Stock already on hand. Read-only.',
     },
     {
         id: 'adjustment-reason',

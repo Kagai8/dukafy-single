@@ -2,7 +2,6 @@
 
 namespace Tests\Feature\Qa;
 
-use App\Models\Branch;
 use App\Models\CustomerReturn;
 use App\Models\CustomerReturnItem;
 use App\Models\Invoice;
@@ -14,6 +13,7 @@ use App\Models\Sale;
 use App\Models\SupplierReturn;
 use App\Models\User;
 use App\Models\WarehouseLocation;
+use Inertia\Testing\AssertableInertia;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /**
@@ -66,7 +66,6 @@ class ReturnsLifecycleTest extends QaTestCase
         $item = $invoice->items()->firstOrFail();
 
         return $this->actingAs($this->admin)->post(route('returns.store'), [
-            'branch_id' => $invoice->branch_id,
             'source_type' => 'invoice',
             'source_id' => $invoice->id,
             'settlement' => 'refund',
@@ -100,7 +99,6 @@ class ReturnsLifecycleTest extends QaTestCase
     {
         $order = PurchaseOrder::create([
             'supplier_id' => $this->supplier->id,
-            'branch_id' => $this->warehouse->id,
             'user_id' => $this->admin->id,
             'po_number' => 'PO-QA-'.now()->format('YmdHis'),
             'order_date' => now()->toDateString(),
@@ -122,7 +120,6 @@ class ReturnsLifecycleTest extends QaTestCase
     private function standaloneSupplierReturn(int $quantity = 2)
     {
         return $this->actingAs($this->admin)->post(route('supplier-returns.store'), [
-            'branch_id' => $this->warehouse->id,
             'supplier_id' => $this->supplier->id,
             'items' => [
                 [
@@ -152,14 +149,14 @@ class ReturnsLifecycleTest extends QaTestCase
     {
         $invoice = $this->postInvoice(4); // sold 4, stock 100 -> 96
         $this->payInvoice($invoice);
-        $before = $this->qty($this->productA, $this->warehouse);
+        $before = $this->qty($this->productA);
 
         $this->invoiceReturn($invoice, 2)->assertSessionHas('success');
 
         $return = CustomerReturn::withoutGlobalScopes()->latest('id')->firstOrFail();
 
         $this->assertStringStartsWith('CR-', $return->return_number);
-        $this->assertSame($before + 2, $this->qty($this->productA, $this->warehouse), 'Restocked lines must come back in.');
+        $this->assertSame($before + 2, $this->qty($this->productA), 'Restocked lines must come back in.');
         $this->assertEquals(200, (float) $return->refunded_amount);
 
         $refund = PaymentToCustomer::withoutGlobalScopes()->where('invoice_id', $invoice->id)->first();
@@ -196,25 +193,19 @@ class ReturnsLifecycleTest extends QaTestCase
     {
         $invoice = $this->postInvoice(3);
         $this->payInvoice($invoice);
-        $before = $this->qty($this->productA, $this->warehouse);
+        $before = $this->qty($this->productA);
 
         $this->invoiceReturn($invoice, 1, 'damaged')->assertSessionHas('success');
 
         $return = CustomerReturn::withoutGlobalScopes()->latest('id')->firstOrFail();
 
-        $this->assertSame($before, $this->qty($this->productA, $this->warehouse), 'Damaged goods must not re-enter stock.');
+        $this->assertSame($before, $this->qty($this->productA), 'Damaged goods must not re-enter stock.');
         $this->assertSame(1, (int) $return->items()->sum('quantity'));
     }
 
     public function test_damaged_return_is_routed_to_the_quarantine_bin(): void
     {
-        $this->warehouse->update([
-            'warehouse_pack' => 'advanced',
-            'warehouse_features' => Branch::warehousePackFeatures('advanced'),
-        ]);
-
         $bin = WarehouseLocation::create([
-            'branch_id' => $this->warehouse->id,
             'kind' => WarehouseLocation::KIND_BIN,
             'code' => 'Q-01',
             'name' => 'Quarantine',
@@ -223,7 +214,7 @@ class ReturnsLifecycleTest extends QaTestCase
 
         $invoice = $this->postInvoice(2);
         $this->payInvoice($invoice);
-        $before = $this->qty($this->productA, $this->warehouse);
+        $before = $this->qty($this->productA);
 
         $this->invoiceReturn($invoice, 1, 'damaged')
             ->assertSessionHas('success', fn (string $message) => str_contains($message, 'Q-01'));
@@ -231,10 +222,10 @@ class ReturnsLifecycleTest extends QaTestCase
         $item = CustomerReturnItem::withoutGlobalScopes()->latest('id')->firstOrFail();
 
         $this->assertSame($bin->id, (int) $item->warehouse_location_id);
-        $this->assertSame($before, $this->qty($this->productA, $this->warehouse), 'Quarantine records where damaged goods sit; it does not add sellable stock.');
+        $this->assertSame($before, $this->qty($this->productA), 'Quarantine records where damaged goods sit; it does not add sellable stock.');
 
         $this->actingAs($this->admin)
-            ->get('/warehousing?tab=locations&branch='.$this->warehouse->id)
+            ->get('/warehousing?tab=locations')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('warehousing/index')
@@ -246,7 +237,6 @@ class ReturnsLifecycleTest extends QaTestCase
 
         $this->actingAs($this->admin)
             ->post('/warehousing/putaway', [
-                'branch_id' => $this->warehouse->id,
                 'warehouse_location_id' => $bin->id,
                 'product_id' => $this->productA->id,
                 'quantity' => 1,
@@ -258,19 +248,19 @@ class ReturnsLifecycleTest extends QaTestCase
     {
         $invoice = $this->postInvoice(4);
         $this->payInvoice($invoice);
-        $afterSale = $this->qty($this->productA, $this->warehouse);
+        $afterSale = $this->qty($this->productA);
 
         $this->invoiceReturn($invoice, 2)->assertSessionHas('success');
         $return = CustomerReturn::withoutGlobalScopes()->latest('id')->firstOrFail();
 
-        $this->assertSame($afterSale + 2, $this->qty($this->productA, $this->warehouse));
+        $this->assertSame($afterSale + 2, $this->qty($this->productA));
 
         $this->actingAs($this->admin)
             ->post(route('returns.cancel', $return))
             ->assertSessionHas('success');
 
         $this->assertSame('cancelled', $return->fresh()->status);
-        $this->assertSame($afterSale, $this->qty($this->productA, $this->warehouse), 'Cancelling must pull the restocked units back out.');
+        $this->assertSame($afterSale, $this->qty($this->productA), 'Cancelling must pull the restocked units back out.');
 
         $reversal = PaymentToCustomer::withoutGlobalScopes()
             ->where('invoice_id', $invoice->id)
@@ -286,22 +276,6 @@ class ReturnsLifecycleTest extends QaTestCase
         $this->invoiceReturn($invoice, 5)->assertSessionHasErrors('items');
     }
 
-    public function test_walk_in_return_is_blocked_when_branch_does_not_sell_to_customers(): void
-    {
-        $this->warehouse->update(['sells_to_customers' => false]);
-
-        $this->actingAs($this->admin)->post(route('returns.store'), [
-            'branch_id' => $this->warehouse->id,
-            'settlement' => 'credit_note',
-            'credit_note_number' => 'CN-QA-1',
-            'items' => [
-                ['product_id' => $this->productA->id, 'quantity' => 1, 'unit_price' => 100, 'disposition' => 'restore'],
-            ],
-        ])->assertSessionHasErrors('branch_id');
-
-        $this->assertSame(0, CustomerReturn::withoutGlobalScopes()->count());
-    }
-
     public function test_invoice_void_is_blocked_while_returns_exist(): void
     {
         $invoice = $this->postInvoice(3);
@@ -315,14 +289,13 @@ class ReturnsLifecycleTest extends QaTestCase
         $this->assertSame('posted', $invoice->fresh()->status);
     }
 
-    public function test_pos_receipt_return_restocks_the_branch(): void
+    public function test_pos_receipt_return_restocks_the_store(): void
     {
         $sale = $this->sellAtPos(3);
-        $before = $this->qty($this->productA, $this->warehouse);
+        $before = $this->qty($this->productA);
         $item = $sale->items()->firstOrFail();
 
         $this->actingAs($this->admin)->post(route('returns.store'), [
-            'branch_id' => $sale->branch_id,
             'source_type' => 'pos',
             'source_id' => $sale->id,
             'settlement' => 'refund',
@@ -337,17 +310,16 @@ class ReturnsLifecycleTest extends QaTestCase
             ],
         ])->assertSessionHas('success');
 
-        $this->assertSame($before + 1, $this->qty($this->productA, $this->warehouse));
+        $this->assertSame($before + 1, $this->qty($this->productA));
     }
 
     public function test_pos_return_refund_can_be_paid_out_to_card(): void
     {
         $sale = $this->sellAtPos(3);
-        $before = $this->qty($this->productA, $this->warehouse);
+        $before = $this->qty($this->productA);
         $item = $sale->items()->firstOrFail();
 
         $this->actingAs($this->admin)->post(route('returns.store'), [
-            'branch_id' => $sale->branch_id,
             'source_type' => 'pos',
             'source_id' => $sale->id,
             'settlement' => 'refund',
@@ -371,12 +343,12 @@ class ReturnsLifecycleTest extends QaTestCase
         $this->assertSame('card', $refund->method);
         $this->assertSame('CARD-QA-RETURN', $refund->reference);
         $this->assertEquals(100, (float) $refund->amount);
-        $this->assertSame($before + 1, $this->qty($this->productA, $this->warehouse));
+        $this->assertSame($before + 1, $this->qty($this->productA));
     }
 
     public function test_standalone_supplier_return_removes_stock_and_opens_pending_credit(): void
     {
-        $before = $this->qty($this->productA, $this->warehouse);
+        $before = $this->qty($this->productA);
 
         $this->standaloneSupplierReturn(2)->assertSessionHas('success');
 
@@ -385,16 +357,15 @@ class ReturnsLifecycleTest extends QaTestCase
         $this->assertStringStartsWith('RS-', $return->return_number);
         $this->assertSame(SupplierReturn::CREDIT_PENDING, $return->credit_status);
         $this->assertEquals(120, (float) $return->total_amount);
-        $this->assertSame($before - 2, $this->qty($this->productA, $this->warehouse));
+        $this->assertSame($before - 2, $this->qty($this->productA));
     }
 
     public function test_supplier_return_against_a_received_po_uses_po_costs(): void
     {
         $item = $this->receivedPo(6);
-        $before = $this->qty($this->productA, $this->warehouse);
+        $before = $this->qty($this->productA);
 
         $this->actingAs($this->admin)->post(route('supplier-returns.store'), [
-            'branch_id' => $this->warehouse->id,
             'purchase_order_id' => $item->purchase_order_id,
             'items' => [
                 [
@@ -410,7 +381,7 @@ class ReturnsLifecycleTest extends QaTestCase
         $this->assertSame($item->purchaseOrder->po_number, $return->source_reference);
         $this->assertEquals(240, (float) $return->total_amount, 'Value must come from the PO unit cost.');
         $this->assertSame($this->supplier->id, $return->supplier_id);
-        $this->assertSame($before - 4, $this->qty($this->productA, $this->warehouse));
+        $this->assertSame($before - 4, $this->qty($this->productA));
     }
 
     public function test_supplier_return_cannot_exceed_received_quantity(): void
@@ -418,7 +389,6 @@ class ReturnsLifecycleTest extends QaTestCase
         $item = $this->receivedPo(6);
 
         $this->actingAs($this->admin)->post(route('supplier-returns.store'), [
-            'branch_id' => $this->warehouse->id,
             'purchase_order_id' => $item->purchase_order_id,
             'items' => [
                 ['product_id' => $this->productA->id, 'po_item_id' => $item->id, 'quantity' => 9],
@@ -430,10 +400,9 @@ class ReturnsLifecycleTest extends QaTestCase
 
     public function test_standalone_supplier_return_over_stock_is_a_form_error(): void
     {
-        $onHand = $this->qty($this->productA, $this->warehouse);
+        $onHand = $this->qty($this->productA);
 
         $this->actingAs($this->admin)->post(route('supplier-returns.store'), [
-            'branch_id' => $this->warehouse->id,
             'items' => [
                 [
                     'product_id' => $this->productA->id,
@@ -444,7 +413,7 @@ class ReturnsLifecycleTest extends QaTestCase
         ])->assertSessionHasErrors('items');
 
         $this->assertSame(0, SupplierReturn::withoutGlobalScopes()->count());
-        $this->assertSame($onHand, $this->qty($this->productA, $this->warehouse));
+        $this->assertSame($onHand, $this->qty($this->productA));
     }
 
     public function test_marking_supplier_credit_received_records_the_reference(): void
@@ -464,28 +433,19 @@ class ReturnsLifecycleTest extends QaTestCase
 
     public function test_cancelling_supplier_return_puts_stock_back(): void
     {
-        $before = $this->qty($this->productA, $this->warehouse);
+        $before = $this->qty($this->productA);
 
         $this->standaloneSupplierReturn(2)->assertSessionHas('success');
         $return = SupplierReturn::withoutGlobalScopes()->latest('id')->firstOrFail();
 
-        $this->assertSame($before - 2, $this->qty($this->productA, $this->warehouse));
+        $this->assertSame($before - 2, $this->qty($this->productA));
 
         $this->actingAs($this->admin)
             ->post(route('supplier-returns.cancel', $return))
             ->assertSessionHas('success');
 
         $this->assertSame('cancelled', $return->fresh()->status);
-        $this->assertSame($before, $this->qty($this->productA, $this->warehouse));
-    }
-
-    public function test_supplier_return_is_rejected_on_a_branch_without_stock(): void
-    {
-        $this->warehouse->update(['holds_stock' => false]);
-
-        $this->standaloneSupplierReturn(1)->assertForbidden();
-
-        $this->assertSame(0, SupplierReturn::withoutGlobalScopes()->count());
+        $this->assertSame($before, $this->qty($this->productA));
     }
 
     public function test_processing_requires_the_permission(): void
@@ -505,7 +465,7 @@ class ReturnsLifecycleTest extends QaTestCase
         $this->actingAs($this->admin)
             ->get(route('invoices.show', $invoice->fresh()))
             ->assertOk()
-            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+            ->assertInertia(fn (AssertableInertia $page) => $page
                 ->component('invoices/show')
                 ->has('returns', 1)
                 ->where('returns.0.settlement', 'refund')
@@ -527,7 +487,7 @@ class ReturnsLifecycleTest extends QaTestCase
         $this->actingAs($this->admin)
             ->get(route('invoices.show', $invoice->fresh()))
             ->assertOk()
-            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+            ->assertInertia(fn (AssertableInertia $page) => $page
                 ->has('returns', 1)
                 ->where('returns.0.status', 'cancelled')
                 ->where('returns_summary.returned_total', 0)

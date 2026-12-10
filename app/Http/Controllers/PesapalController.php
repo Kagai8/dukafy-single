@@ -2,8 +2,8 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\BranchPaymentSetting;
 use App\Models\PaymentAttempt;
+use App\Models\PaymentSetting;
 use App\Support\PesapalGateway;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -22,12 +22,15 @@ class PesapalController extends Controller
             'description' => 'nullable|string|max:120',
         ]);
 
-        $user = $request->user();
-        $setting = $user?->branch_id ? PesapalGateway::settingFor((int) $user->branch_id) : null;
+        $setting = PaymentSetting::query()
+            ->where('method', 'card')
+            ->where('provider', PesapalGateway::PROVIDER)
+            ->where('is_active', true)
+            ->first();
 
-        if (! $setting) {
+        if (! $setting?->isPesapal()) {
             return response()->json([
-                'error' => 'Card payments are not enabled for this branch. Turn on the card setting in Payment Settings.',
+                'error' => 'Card payments are not enabled. Turn on the card setting in Payment Settings.',
             ], 400);
         }
 
@@ -57,11 +60,9 @@ class PesapalController extends Controller
      */
     public function status(Request $request, PaymentAttempt $attempt)
     {
-        $user = $request->user();
-
-        $visible = $user?->isGlobal() || (int) $attempt->branch_id === (int) $user?->branch_id;
-
-        if (! $visible || $attempt->method !== 'card' || $attempt->provider !== PesapalGateway::PROVIDER) {
+        if (! $request->user()
+            || $attempt->method !== 'card'
+            || $attempt->provider !== PesapalGateway::PROVIDER) {
             return response()->json(['status' => 'pending'], 200);
         }
 
@@ -80,7 +81,7 @@ class PesapalController extends Controller
      */
     public function returnPage(Request $request, string $token)
     {
-        $setting = BranchPaymentSetting::where('webhook_token', $token)->first();
+        $setting = PaymentSetting::where('webhook_token', $token)->first();
 
         if (! $setting?->isPesapal()) {
             abort(404);
@@ -91,9 +92,7 @@ class PesapalController extends Controller
             ?? $request->input('orderTrackingId');
 
         $attempt = $trackingId
-            ? PaymentAttempt::where('checkout_request_id', $trackingId)
-                ->where('branch_id', $setting->branch_id)
-                ->first()
+            ? PaymentAttempt::where('checkout_request_id', $trackingId)->first()
             : null;
 
         if ($attempt) {
@@ -113,7 +112,7 @@ class PesapalController extends Controller
      */
     public function ipn(Request $request, string $token)
     {
-        $setting = BranchPaymentSetting::where('webhook_token', $token)->first();
+        $setting = PaymentSetting::where('webhook_token', $token)->first();
 
         if (! $setting?->isPesapal()) {
             abort(404);
@@ -126,9 +125,7 @@ class PesapalController extends Controller
         $attempt = null;
 
         if ($trackingId) {
-            $attempt = PaymentAttempt::where('checkout_request_id', $trackingId)
-                ->where('branch_id', $setting->branch_id)
-                ->first();
+            $attempt = PaymentAttempt::where('checkout_request_id', $trackingId)->first();
 
             if ($attempt) {
                 PesapalGateway::refresh($attempt);

@@ -5,14 +5,6 @@ import RestockChooser, {
     type RestockTarget,
 } from '@/components/restock-chooser';
 import { StatCard, StatStrip } from '@/components/stat-strip';
-import {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuItem,
-    DropdownMenuLabel,
-    DropdownMenuSeparator,
-    DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StatusPill } from '@/components/ui/status-pill';
 import { useChartTokens } from '@/hooks/use-chart-tokens';
@@ -33,9 +25,6 @@ import {
     ArrowUpRight,
     Banknote,
     Boxes,
-    Store as BranchIcon,
-    Check,
-    ChevronDown,
     CreditCard,
     FileText,
     HandCoins,
@@ -64,9 +53,7 @@ const breadcrumbs: BreadcrumbItem[] = [
 
 interface DashboardProps {
     stats: {
-        total_branches: number;
         active_products: number;
-        pending_transfers: number;
         low_stock_items: number;
         today_revenue: number;
         total_debt: number;
@@ -76,20 +63,12 @@ interface DashboardProps {
         current: number;
         change_percent: number | null;
     };
-    branchComparison: Array<{
-        name: string;
-        total: number;
-        change_percent: number | null;
-        share: number;
-    }>;
     sparklines: { revenue: number[]; debt: number[] };
     goal: { month_to_date: number };
     lowStockItems: Array<{
         product_id: number;
-        branch_id: number | null;
         name: string;
         sku: string;
-        branch: string | null;
         current_stock: number;
         reorder_level: number;
         reorder_quantity: number;
@@ -119,9 +98,6 @@ interface DashboardProps {
         revenue: number;
     }>;
     filters: { days: number };
-    branches: Array<{ id: number; name: string }>;
-    branchFilter: 'all' | number | null;
-    canSwitchBranches: boolean;
     auth: {
         permissions?: string[];
         roles?: string[] | null;
@@ -160,12 +136,6 @@ const quickActions = [
         permission: 'access-payments',
     },
     {
-        title: 'Transfer stock',
-        href: '/stock-transfers',
-        icon: Boxes,
-        permission: 'access-stock-transfers',
-    },
-    {
         title: 'View reports',
         href: '/valuation-reports',
         icon: TrendingUp,
@@ -186,7 +156,6 @@ const DASHBOARD_DATA_PROPS = [
     'stats',
     'chartData',
     'salesSummary',
-    'branchComparison',
     'sparklines',
     'goal',
     'lowStockItems',
@@ -198,7 +167,6 @@ const DASHBOARD_DATA_PROPS = [
 const widgetClass: Record<DashboardWidgetId, string> = {
     sales: 'md:col-span-2 xl:col-span-2',
     goal: '',
-    comparison: '',
     lowstock: '',
     cashup: '',
     recent: '',
@@ -254,7 +222,6 @@ export default function Dashboard({
     stats,
     chartData,
     salesSummary,
-    branchComparison,
     sparklines,
     goal,
     lowStockItems,
@@ -262,9 +229,6 @@ export default function Dashboard({
     recentPayments,
     topProducts,
     filters,
-    branches,
-    branchFilter,
-    canSwitchBranches,
     auth,
     flash,
 }: DashboardProps) {
@@ -294,12 +258,6 @@ export default function Dashboard({
 
     const periodLabel = filters.days === 7 ? 'week' : 'month';
 
-    const selectedBranchName =
-        branchFilter === null || branchFilter === 'all'
-            ? 'All branches'
-            : (branches.find((branch) => branch.id === branchFilter)?.name ??
-              'All branches');
-
     useEffect(() => {
         if (flash?.success) toast.success(flash.success);
         else if (flash?.error) toast.error(flash.error);
@@ -308,7 +266,7 @@ export default function Dashboard({
 
     useEffect(() => {
         setUpdatedAt(new Date());
-    }, [filters.days, branchFilter]);
+    }, [filters.days]);
 
     useEffect(() => {
         const interval = window.setInterval(() => {
@@ -339,18 +297,7 @@ export default function Dashboard({
     const setPeriod = (days: number) => {
         router.get(
             '/dashboard',
-            {
-                days,
-                ...(branchFilter !== null ? { branch: branchFilter } : {}),
-            },
-            { preserveState: true, preserveScroll: true },
-        );
-    };
-
-    const setBranch = (value: 'all' | number) => {
-        router.get(
-            '/dashboard',
-            { days: filters.days, branch: value },
+            { days },
             { preserveState: true, preserveScroll: true },
         );
     };
@@ -535,69 +482,6 @@ export default function Dashboard({
             </section>
         ),
         goal: <SalesGoal monthToDate={goal.month_to_date} />,
-        comparison: (
-            <section className="flex h-full flex-col card-surface p-4">
-                <h2 className="text-[15px] font-semibold text-foreground">
-                    Top branches
-                </h2>
-                <p className="text-xs text-muted-foreground">
-                    Total sales this {periodLabel}
-                </p>
-
-                {showSkeleton ? (
-                    <div className="mt-4 space-y-4">
-                        {[0, 1, 2].map((index) => (
-                            <div key={index}>
-                                <Skeleton className="h-3 w-24" />
-                                <Skeleton className="mt-2 h-3 w-16" />
-                                <Skeleton className="mt-2 h-1.5 w-full" />
-                            </div>
-                        ))}
-                    </div>
-                ) : branchComparison.length === 0 ? (
-                    <div className="mt-8 text-center text-xs text-muted-foreground">
-                        No branch sales in this period.
-                    </div>
-                ) : (
-                    <>
-                        <div className="mt-4 space-y-4">
-                            {branchComparison.slice(0, 4).map((branch) => (
-                                <div key={branch.name}>
-                                    <div className="flex items-center justify-between gap-2">
-                                        <p className="truncate text-[13px] font-semibold text-foreground">
-                                            {branch.name}
-                                        </p>
-                                        <ChangeChip
-                                            value={branch.change_percent}
-                                        />
-                                    </div>
-                                    <p className="mt-0.5 text-[12px] font-semibold text-foreground tabular">
-                                        {currency(branch.total)}
-                                    </p>
-                                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-muted">
-                                        <div
-                                            className="h-full rounded-full bg-primary transition-all"
-                                            style={{
-                                                width: `${Math.max(4, branch.share)}%`,
-                                            }}
-                                        />
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                        {branchComparison.length > 4 && (
-                            <Link
-                                href="/branches"
-                                className="mt-auto flex items-center justify-between border-t border-border/60 pt-3 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
-                            >
-                                +{branchComparison.length - 4} more branches
-                                <ArrowRight className="h-3 w-3" />
-                            </Link>
-                        )}
-                    </>
-                )}
-            </section>
-        ),
         lowstock: (
             <section className="flex h-full flex-col card-surface p-4">
                 <div className="mb-3 flex items-start justify-between">
@@ -642,7 +526,6 @@ export default function Dashboard({
                                     </Link>
                                     <p className="truncate font-mono text-[10px] text-muted-foreground">
                                         SKU: {item.sku}
-                                        {item.branch ? ` · ${item.branch}` : ''}
                                     </p>
                                 </div>
                                 <span className="shrink-0 rounded-full bg-destructive/10 px-2 py-0.5 text-[10px] font-semibold text-destructive">
@@ -653,10 +536,8 @@ export default function Dashboard({
                                     onClick={() =>
                                         setRestockTarget({
                                             product_id: item.product_id,
-                                            branch_id: item.branch_id,
                                             name: item.name,
                                             sku: item.sku,
-                                            branch_name: item.branch,
                                             current_stock: item.current_stock,
                                             reorder_level: item.reorder_level,
                                             reorder_quantity:
@@ -907,65 +788,6 @@ export default function Dashboard({
                         </span>
                     </span>
                     <div className="flex items-center gap-2">
-                        {canSwitchBranches && (
-                            <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
-                                    <button
-                                        type="button"
-                                        className="inline-flex max-w-[220px] items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1.5 text-[11.5px] font-medium text-foreground transition-colors hover:bg-muted"
-                                    >
-                                        <BranchIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                                        <span className="truncate">
-                                            {selectedBranchName}
-                                        </span>
-                                        <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" />
-                                    </button>
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent
-                                    align="end"
-                                    className="w-56"
-                                >
-                                    <DropdownMenuLabel className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
-                                        View analytics for
-                                    </DropdownMenuLabel>
-                                    <DropdownMenuSeparator />
-                                    <DropdownMenuItem
-                                        onSelect={() => setBranch('all')}
-                                    >
-                                        <BranchIcon className="h-4 w-4" />
-                                        <span className="flex-1">
-                                            All branches
-                                        </span>
-                                        {branchFilter === 'all' && (
-                                            <Check className="h-4 w-4 text-primary" />
-                                        )}
-                                    </DropdownMenuItem>
-                                    {branches.length > 0 && (
-                                        <DropdownMenuSeparator />
-                                    )}
-                                    {branches.map((branch) => (
-                                        <DropdownMenuItem
-                                            key={branch.id}
-                                            onSelect={() =>
-                                                setBranch(branch.id)
-                                            }
-                                        >
-                                            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-secondary text-[9px] font-semibold text-primary">
-                                                {branch.name
-                                                    .slice(0, 1)
-                                                    .toUpperCase()}
-                                            </span>
-                                            <span className="flex-1 truncate">
-                                                {branch.name}
-                                            </span>
-                                            {branchFilter === branch.id && (
-                                                <Check className="h-4 w-4 text-primary" />
-                                            )}
-                                        </DropdownMenuItem>
-                                    ))}
-                                </DropdownMenuContent>
-                            </DropdownMenu>
-                        )}
                         <DashboardLayoutMenu
                             order={layout.order}
                             hidden={layout.hidden}
@@ -1001,18 +823,14 @@ export default function Dashboard({
                         <StatCard
                             label="Active catalogue"
                             value={stats.active_products.toLocaleString()}
-                            hint={
-                                stats.total_branches > 1
-                                    ? `Catalogue-wide · ${stats.total_branches} branches`
-                                    : 'Catalogue-wide · stock varies per branch'
-                            }
+                            hint="Catalogue-wide · stock tracked in store"
                             icon={Package}
                             tone="info"
                         />
                         <StatCard
                             label="Low stock"
                             value={stats.low_stock_items.toLocaleString()}
-                            hint={`${stats.pending_transfers} transfers awaiting dispatch`}
+                            hint="At or below reorder level"
                             icon={AlertTriangle}
                             tone="danger"
                         />
@@ -1042,22 +860,14 @@ export default function Dashboard({
                 </section>
 
                 <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                    {visible
-                        .filter(
-                            (id) =>
-                                !(
-                                    id === 'comparison' &&
-                                    typeof branchFilter === 'number'
-                                ),
-                        )
-                        .map((id) => (
-                            <div
-                                key={id}
-                                className={cn('min-w-0', widgetClass[id])}
-                            >
-                                {widgets[id]}
-                            </div>
-                        ))}
+                    {visible.map((id) => (
+                        <div
+                            key={id}
+                            className={cn('min-w-0', widgetClass[id])}
+                        >
+                            {widgets[id]}
+                        </div>
+                    ))}
                 </div>
             </div>
             <RestockChooser

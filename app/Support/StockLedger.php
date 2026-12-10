@@ -14,10 +14,10 @@ use RuntimeException;
 /**
  * Single entry point for every change to stocks.current_stock.
  *
- * Each call locks the branch/product row, writes one stock_adjustments ledger
- * row and saves the stock model inside the same transaction. Saving the model
- * (rather than a raw increment) keeps the bin-allocation reconcile hook live,
- * so putaway can never exceed the new total.
+ * Each call locks the product row, writes one stock_adjustments ledger row and
+ * saves the stock model inside the same transaction. Saving the model (rather
+ * than a raw increment) keeps the bin-allocation reconcile hook live, so
+ * putaway can never exceed the new total.
  */
 final class StockLedger
 {
@@ -30,10 +30,6 @@ final class StockLedger
     public const POS_SALE = 'pos_sale';
 
     public const POS_RESUME = 'pos_resume';
-
-    public const TRANSFER_OUT = 'transfer_out';
-
-    public const TRANSFER_IN = 'transfer_in';
 
     public const PURCHASE_RECEIPT = 'purchase_receipt';
 
@@ -69,8 +65,6 @@ final class StockLedger
         self::REFUND => 'Refund',
         self::POS_SALE => 'POS sale',
         self::POS_RESUME => 'POS sale resumed',
-        self::TRANSFER_OUT => 'Transfer out',
-        self::TRANSFER_IN => 'Transfer in',
         self::PURCHASE_RECEIPT => 'Purchase receipt',
         self::DIRECT_GOODS_IN => 'Goods in',
         self::OPENING_STOCK => 'Opening stock',
@@ -94,8 +88,6 @@ final class StockLedger
         self::REFUND => 1,
         self::POS_SALE => -1,
         self::POS_RESUME => 1,
-        self::TRANSFER_OUT => -1,
-        self::TRANSFER_IN => 1,
         self::PURCHASE_RECEIPT => 1,
         self::DIRECT_GOODS_IN => 1,
         self::OPENING_STOCK => 1,
@@ -128,20 +120,18 @@ final class StockLedger
     /**
      * Post a signed stock change (-5 removes five units, +5 adds five).
      *
-     * @param  Model|null  $source  Invoice, PosSale, StockTransfer, PurchaseOrder, NewStockEntry or StockAdjustmentRequest
+     * @param  Model|null  $source  Invoice, PosSale, PurchaseOrder, NewStockEntry or StockAdjustmentRequest
      *
      * @throws RuntimeException when the change would push stock below zero
      */
     public static function post(
         int $productId,
-        int $branchId,
         float $delta,
         string $movement,
         ?Model $source = null,
         ?int $adjustmentReasonId = null,
         ?string $notes = null,
         ?int $userId = null,
-        ?int $relatedTransferId = null,
         ?string $batchNo = null,
         ?string $expiryDate = null,
     ): Stock {
@@ -150,19 +140,17 @@ final class StockLedger
         $delta = Quantity::normalize($delta);
 
         if (Quantity::isZero($delta)) {
-            return self::stockRow($productId, $branchId);
+            return self::stockRow($productId);
         }
 
-        return DB::transaction(function () use ($productId, $branchId, $delta, $movement, $source, $adjustmentReasonId, $notes, $userId, $relatedTransferId, $batchNo, $expiryDate) {
+        return DB::transaction(function () use ($productId, $delta, $movement, $source, $adjustmentReasonId, $notes, $userId, $batchNo, $expiryDate) {
             $stock = Stock::withoutGlobalScopes()
-                ->where('branch_id', $branchId)
                 ->where('product_id', $productId)
                 ->lockForUpdate()
                 ->first();
 
             if (! $stock) {
                 $stock = Stock::create([
-                    'branch_id' => $branchId,
                     'product_id' => $productId,
                     'current_stock' => 0,
                 ]);
@@ -185,7 +173,6 @@ final class StockLedger
 
             StockAdjustment::create([
                 'product_id' => $productId,
-                'branch_id' => $branchId,
                 'user_id' => $userId ?? Auth::id(),
                 'type' => $delta > 0 ? 'in' : 'out',
                 'movement_type' => $movement,
@@ -196,27 +183,25 @@ final class StockLedger
                 'new_stock' => $newStock,
                 'adjustment_reason_id' => $adjustmentReasonId,
                 'notes' => $notes,
-                'related_transfer_id' => $relatedTransferId,
             ]);
 
             $stock->current_stock = $newStock;
             $stock->save();
 
             if ($delta > 0) {
-                self::openLot($productId, $branchId, $delta, $movement, $source, $batchNo, $expiryDate);
+                self::openLot($productId, $delta, $movement, $source, $batchNo, $expiryDate);
             } else {
-                self::consumeLots($productId, $branchId, abs($delta));
+                self::consumeLots($productId, abs($delta));
             }
 
             return $stock;
         });
     }
 
-    private static function openLot(int $productId, int $branchId, float $quantity, string $movement, ?Model $source, ?string $batchNo = null, ?string $expiryDate = null): void
+    private static function openLot(int $productId, float $quantity, string $movement, ?Model $source, ?string $batchNo = null, ?string $expiryDate = null): void
     {
         StockLot::withoutGlobalScopes()->create([
             'product_id' => $productId,
-            'branch_id' => $branchId,
             'received_at' => now(),
             'quantity_received' => $quantity,
             'quantity_remaining' => $quantity,
@@ -233,12 +218,11 @@ final class StockLedger
      * no expiry date fall back to plain FIFO. Created and drained inside the
      * same transaction as the stock row, so they stay in step.
      */
-    private static function consumeLots(int $productId, int $branchId, float $quantity): void
+    private static function consumeLots(int $productId, float $quantity): void
     {
         $remaining = $quantity;
 
         $lots = StockLot::withoutGlobalScopes()
-            ->where('branch_id', $branchId)
             ->where('product_id', $productId)
             ->where('quantity_remaining', '>', 0)
             ->orderByRaw('expiry_date IS NULL')
@@ -268,7 +252,7 @@ final class StockLedger
     /**
      * Record an in-store placement change (unassigned ↔ bin or bin → bin).
      *
-     * The branch stock does not move, so the row keeps old_stock and new_stock
+     * The stock total does not move, so the row keeps old_stock and new_stock
      * identical and carries the trail in the notes. This keeps bin movements on
      * the same timeline as everything else in the History tab.
      *
@@ -276,17 +260,15 @@ final class StockLedger
      */
     public static function recordPlacement(
         int $productId,
-        int $branchId,
         string $type,
         string $notes,
         ?int $userId = null,
     ): void {
-        $stock = self::stockRow($productId, $branchId);
+        $stock = self::stockRow($productId);
         $current = Quantity::normalize($stock->current_stock);
 
         StockAdjustment::create([
             'product_id' => $productId,
-            'branch_id' => $branchId,
             'user_id' => $userId ?? Auth::id(),
             'type' => $type === 'out' ? 'out' : 'in',
             'movement_type' => self::RELOCATION,
@@ -297,10 +279,10 @@ final class StockLedger
         ]);
     }
 
-    private static function stockRow(int $productId, int $branchId): Stock
+    private static function stockRow(int $productId): Stock
     {
         return Stock::withoutGlobalScopes()->firstOrCreate(
-            ['branch_id' => $branchId, 'product_id' => $productId],
+            ['product_id' => $productId],
             ['current_stock' => 0],
         );
     }

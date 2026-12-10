@@ -39,11 +39,6 @@ export const SaleItemTableConfig = {
             className: 'p-4 border text-center font-mono text-xs',
         },
         {
-            label: 'Branch',
-            key: 'branch_name',
-            className: 'p-4 border text-sm text-muted-foreground',
-        },
-        {
             label: 'Source',
             key: 'source_type',
             className: 'p-4 border text-center text-xs',

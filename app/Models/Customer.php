@@ -3,9 +3,10 @@
 namespace App\Models;
 
 use App\Models\Concerns\LogsActivity;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
 
 /**
  * App\Models\Customer
@@ -17,11 +18,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string|null $number
  * @property string|null $email
  * @property float|null $credit_limit
- * @property \Illuminate\Support\Carbon|null $created_at
- * @property \Illuminate\Support\Carbon|null $updated_at
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
  * @property float|null $loyalty_points
- * @property-read \App\Models\Branch|null $branch
- * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\CustomerDebt> $debts
+ * @property-read Collection<int, CustomerDebt> $debts
  * @property-read float|null $total_debt Sum of active debt balances, added via withSum().
  *
  * @method static \Illuminate\Database\Eloquent\Builder<static> newModelQuery()
@@ -61,19 +61,11 @@ class Customer extends Model
     ];
 
     /**
-     * @return HasMany<\App\Models\CustomerDebt, $this>
+     * @return HasMany<CustomerDebt, $this>
      */
     public function debts(): HasMany
     {
         return $this->hasMany(CustomerDebt::class);
-    }
-
-    /**
-     * @return BelongsTo<\App\Models\Branch, $this>
-     */
-    public function branch(): BelongsTo
-    {
-        return $this->belongsTo(Branch::class);
     }
 
     public function isSystemRecord(): bool
@@ -90,7 +82,7 @@ class Customer extends Model
         $blockers = [];
 
         // 1. Check for active debts
-        $activeDebts = \App\Models\CustomerDebt::where('customer_id', $this->id)
+        $activeDebts = CustomerDebt::where('customer_id', $this->id)
             ->where('status', 'active') // Adjust 'status' to your actual column name (e.g., 'is_active' or 'balance' > 0)
             ->count();
 
@@ -99,21 +91,21 @@ class Customer extends Model
         }
 
         // 2. Check for historical invoices (audit trail)
-        $invoiceCount = \App\Models\Invoice::where('customer_id', $this->id)->count();
+        $invoiceCount = Invoice::where('customer_id', $this->id)->count();
         if ($invoiceCount > 0) {
             $blockers[] = "Customer has {$invoiceCount} historical invoice(s).";
         }
 
         // 3. Check for POS/Regular Sales (audit & loyalty trail)
-        $saleCount = \App\Models\Sale::where('customer_id', $this->id)->count();
-        $posSaleCount = \App\Models\PosSale::where('customer_id', $this->id)->count();
+        $saleCount = Sale::where('customer_id', $this->id)->count();
+        $posSaleCount = PosSale::where('customer_id', $this->id)->count();
 
         if ($saleCount > 0 || $posSaleCount > 0) {
             $blockers[] = "Customer has historical sales records ({$saleCount} invoices, {$posSaleCount} POS sales).";
         }
 
         // 4. Check for returns (the return register keeps the audit trail)
-        $returnCount = \App\Models\CustomerReturn::where('customer_id', $this->id)->count();
+        $returnCount = CustomerReturn::where('customer_id', $this->id)->count();
         if ($returnCount > 0) {
             $blockers[] = "Customer has {$returnCount} return(s) recorded.";
         }

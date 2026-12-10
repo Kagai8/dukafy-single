@@ -2,10 +2,10 @@
 
 namespace App\Models;
 
-use App\Models\Scopes\BranchScope;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model; // ✅ THIS IS REQUIRED
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 
 /**
  * App\Models\StockAdjustmentRequest
@@ -13,7 +13,6 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * QA-GENERATED: generated from the live schema. Re-run the generator after a migration.
  *
  * @property int $id
- * @property int $branch_id
  * @property int $product_id
  * @property int $adjustment_reason_id
  * @property string $type
@@ -22,14 +21,13 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $status
  * @property int $requested_by_id
  * @property int|null $approved_by_id
- * @property \Illuminate\Support\Carbon|null $approved_at
- * @property \Illuminate\Support\Carbon|null $created_at
- * @property \Illuminate\Support\Carbon|null $updated_at
- * @property-read \App\Models\AdjustmentReason|null $reason
- * @property-read \App\Models\Product|null $product
- * @property-read \App\Models\Branch|null $branch
- * @property-read \App\Models\User|null $approver
- * @property-read \App\Models\User|null $requester
+ * @property Carbon|null $approved_at
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
+ * @property-read AdjustmentReason|null $reason
+ * @property-read Product|null $product
+ * @property-read User|null $approver
+ * @property-read User|null $requester
  *
  * @method static \Illuminate\Database\Eloquent\Builder<static> newModelQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static> newQuery()
@@ -48,7 +46,6 @@ class StockAdjustmentRequest extends Model
     use HasFactory;
 
     protected $fillable = [
-        'branch_id',
         'product_id',
         'adjustment_reason_id',
         'type',
@@ -70,15 +67,7 @@ class StockAdjustmentRequest extends Model
     // --- Relationships ---
 
     /**
-     * @return BelongsTo<\App\Models\Branch, $this>
-     */
-    public function branch(): BelongsTo
-    {
-        return $this->belongsTo(Branch::class);
-    }
-
-    /**
-     * @return BelongsTo<\App\Models\Product, $this>
+     * @return BelongsTo<Product, $this>
      */
     public function product(): BelongsTo
     {
@@ -86,7 +75,7 @@ class StockAdjustmentRequest extends Model
     }
 
     /**
-     * @return BelongsTo<\App\Models\AdjustmentReason, $this>
+     * @return BelongsTo<AdjustmentReason, $this>
      */
     public function reason(): BelongsTo
     {
@@ -94,7 +83,7 @@ class StockAdjustmentRequest extends Model
     }
 
     /**
-     * @return BelongsTo<\App\Models\User, $this>
+     * @return BelongsTo<User, $this>
      */
     public function requester(): BelongsTo
     {
@@ -102,15 +91,10 @@ class StockAdjustmentRequest extends Model
     }
 
     /**
-     * @return BelongsTo<\App\Models\User, $this>
+     * @return BelongsTo<User, $this>
      */
     public function approver(): BelongsTo
     {
         return $this->belongsTo(User::class, 'approved_by_id');
-    }
-
-    protected static function booted(): void
-    {
-        static::addGlobalScope(new BranchScope);
     }
 }

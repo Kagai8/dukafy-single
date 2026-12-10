@@ -7,10 +7,3 @@ export interface Paginated<T> {
     current_page: number;
     links: { url: string | null; label: string; active: boolean }[];
 }
-
-export interface BoardBranch {
-    id: number;
-    name: string;
-    code: string | null;
-    pack_label: string;
-}

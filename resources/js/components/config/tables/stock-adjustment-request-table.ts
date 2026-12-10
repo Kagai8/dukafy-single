@@ -21,11 +21,6 @@ const columns: TableColumn[] = [
         className: 'w-[140px]',
     },
     {
-        label: 'Branch',
-        key: 'branch_name',
-        className: 'w-[104px]',
-    },
-    {
         label: 'Movement',
         key: 'movement_label',
         type: 'badge',

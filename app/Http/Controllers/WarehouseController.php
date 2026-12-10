@@ -2,10 +2,10 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Branch;
 use App\Models\CompanySetting;
 use App\Models\CustomerReturn;
 use App\Models\CustomerReturnItem;
+use App\Models\Delivery;
 use App\Models\DockBooking;
 use App\Models\Product;
 use App\Models\PurchaseOrder;
@@ -16,13 +16,10 @@ use App\Models\StockCountLine;
 use App\Models\StockCountSession;
 use App\Models\StockLocationAllocation;
 use App\Models\StockLot;
-use App\Models\StockTransfer;
-use App\Models\StockTransferItem;
 use App\Models\Supplier;
 use App\Models\SupplierDeliverySchedule;
 use App\Models\User;
 use App\Models\Vehicle;
-use App\Models\VehicleFuelEntry;
 use App\Models\WarehouseDock;
 use App\Models\WarehouseLocation;
 use App\Models\WarehouseTask;
@@ -38,46 +35,36 @@ use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * Shared warehousing board for branches carrying a warehouse machinery pack.
+ * The store's warehousing board.
  *
- * Every tab is gated by the branch feature map, not by branch type, so a
- * retail branch with the standard pack gets the same tools as a warehouse.
+ * Every tab is gated by the permission map, so any user holding the matching
+ * permission gets the tools.
  */
 class WarehouseController extends Controller
 {
     protected const TABS = [
         ['id' => 'overview', 'label' => 'Overview', 'icon' => 'LayoutGrid'],
-        ['id' => 'inbound', 'label' => 'Inbound', 'icon' => 'ArrowDownToLine', 'feature' => 'expected_deliveries'],
-        ['id' => 'dispatch', 'label' => 'Dispatch', 'icon' => 'ArrowLeftRight', 'feature' => 'scheduled_dispatch'],
+        ['id' => 'inbound', 'label' => 'Inbound', 'icon' => 'ArrowDownToLine'],
         ['id' => 'returns', 'label' => 'Supplier returns', 'icon' => 'RotateCcw', 'permission' => 'access-supplier-returns'],
-        ['id' => 'docks', 'label' => 'Docks', 'icon' => 'Truck', 'feature' => 'dock_slots', 'permissions' => ['access-docks', 'book-dock-slots', 'manage-docks']],
-        ['id' => 'tasks', 'label' => 'Tasks', 'icon' => 'ListChecks', 'feature' => 'team_tasks', 'permissions' => ['access-tasks', 'manage-tasks', 'perform-tasks']],
+        ['id' => 'docks', 'label' => 'Docks', 'icon' => 'Truck', 'permissions' => ['access-docks', 'book-dock-slots', 'manage-docks']],
+        ['id' => 'tasks', 'label' => 'Tasks', 'icon' => 'ListChecks', 'permissions' => ['access-tasks', 'manage-tasks', 'perform-tasks']],
         ['id' => 'stock', 'label' => 'Stock', 'icon' => 'Package'],
-        ['id' => 'counts', 'label' => 'Counts', 'icon' => 'ClipboardCheck', 'feature' => 'cycle_counts', 'permission' => 'access-cycle-counts'],
+        ['id' => 'counts', 'label' => 'Counts', 'icon' => 'ClipboardCheck', 'permission' => 'access-cycle-counts'],
         ['id' => 'history', 'label' => 'History', 'icon' => 'ScrollText'],
-        ['id' => 'aging', 'label' => 'Aging', 'icon' => 'CalendarClock', 'feature' => 'aging_report'],
-        ['id' => 'locations', 'label' => 'Locations', 'icon' => 'MapPin', 'feature' => 'bins'],
+        ['id' => 'aging', 'label' => 'Aging', 'icon' => 'CalendarClock'],
+        ['id' => 'locations', 'label' => 'Locations', 'icon' => 'MapPin'],
     ];
 
-    /** Inbound is split into its own tab set: PO & Deliveries, Transfers, Inbound Log. */
-    protected const INBOUND_SUBTABS = ['po', 'transfers', 'log'];
+    /** Inbound is split into its own tab set: PO & Deliveries, Inbound Log. */
+    protected const INBOUND_SUBTABS = ['po', 'log'];
 
     /** Purchase orders keep their whole lifecycle in the registry. */
     protected const INBOUND_STATUSES = ['draft', 'pending_approval', 'ordered', 'partial', 'received', 'cancelled'];
 
-    /** Incoming transfers are bucketed by what the destination is waiting on. */
-    protected const INBOUND_TRANSFER_STATUSES = ['expected', 'inbound', 'received', 'denied'];
-
     /** Inbound log groups events by the document family they belong to. */
-    protected const INBOUND_LOG_GROUPS = ['orders', 'receipts', 'transfers'];
+    protected const INBOUND_LOG_GROUPS = ['orders', 'receipts'];
 
-    /** Transfer states that concern the destination branch once approved. */
-    protected const TRANSFER_DESTINATION_STATUSES = ['accepted', 'sent', 'received', 'denied', 'rejected', 'cancelled'];
-
-    /** Dispatch is split like Inbound: the live centre and its history. */
-    protected const DISPATCH_SUBTABS = ['center', 'history'];
-
-    /** Counts follow the same rule: live sheets, then read-only evidence. */
+    /** Counts keep live sheets, then read-only evidence. */
     protected const COUNT_SUBTABS = ['live', 'history'];
 
     /** Docks keep a live day board and a read-only booking history. */
@@ -86,28 +73,13 @@ class WarehouseController extends Controller
     /** Tasks keep a live board (mine / open) and a read-only closed list. */
     protected const TASK_SUBTABS = ['mine', 'everyone', 'done'];
 
-    /** Centre chips: what still needs delivery attention. */
-    protected const DISPATCH_CENTER_STATUSES = ['waiting', 'ready', 'road'];
-
-    /** Dispatch history keeps the loads that have finished. */
-    protected const DISPATCH_HISTORY_STATUSES = ['delivered', 'closed'];
-
-    protected const DISPATCH_COMPLETED_STATUSES = ['received', 'denied', 'rejected', 'cancelled'];
-
     public function index(Request $request): Response
     {
         if (! CompanySetting::moduleOn(CompanySetting::MODULE_WAREHOUSING)) {
             abort(403, 'Warehousing is switched off for this business.');
         }
 
-        $branches = $this->entitledBranches($request);
-
-        if ($branches->isEmpty()) {
-            abort(403, 'No branch in scope carries warehouse workflows.');
-        }
-
-        $branch = $this->resolveBranch($request, $branches);
-        $tabs = $this->tabsFor($branch, $request->user());
+        $tabs = $this->tabsFor($request->user());
         $tab = $this->resolveTab($request, $tabs);
 
         $today = now()->startOfDay();
@@ -124,8 +96,6 @@ class WarehouseController extends Controller
 
         $inboundSub = $tab === 'inbound' ? $this->inboundSub($request) : 'po';
         $inboundStatus = $tab === 'inbound' ? $this->inboundStatus($request, $inboundSub) : null;
-        $dispatchSub = $tab === 'dispatch' ? $this->dispatchSub($request) : 'center';
-        $dispatchStatus = $tab === 'dispatch' ? $this->dispatchStatus($request, $dispatchSub) : null;
         $countSub = $tab === 'counts' ? $this->countSub($request) : 'live';
         $dockSub = $tab === 'docks' ? $this->dockSub($request) : 'board';
         $dockDate = $tab === 'docks' ? $this->dockDateInput($request) : now()->toDateString();
@@ -133,20 +103,12 @@ class WarehouseController extends Controller
         $taskSub = $tab === 'tasks' ? $this->taskSub($request, $canViewEveryoneTasks) : 'mine';
 
         $inbound = null;
-        $incomingTransfers = null;
         $inboundLog = null;
         $inboundLogCounts = null;
         $inboundCounts = null;
         $inboundStats = null;
         $schedules = null;
         $inboundOperator = null;
-        $dispatch = null;
-        $dispatchCounts = null;
-        $dispatchStats = null;
-        $dispatchHistory = null;
-        $dispatchHistoryCounts = null;
-        $dispatchHistoryStats = null;
-        $operator = null;
         $aging = null;
         $buckets = null;
         $locations = null;
@@ -173,37 +135,24 @@ class WarehouseController extends Controller
         $overview = null;
 
         if ($tab === 'overview') {
-            $overview = $this->overviewData($branch, $today, $tabs);
+            $overview = $this->overviewData($today, $tabs);
         }
 
         if ($tab === 'inbound') {
             if ($inboundSub === 'po') {
-                $inbound = $this->inboundRegistryQuery($branch, $inboundStatus, $dateFrom, $dateTo)
+                $inbound = $this->inboundRegistryQuery($inboundStatus, $dateFrom, $dateTo)
                     ->paginate(15)
                     ->withQueryString()
                     ->through(fn (PurchaseOrder $order) => $this->inboundRow($order, $today));
 
-                $schedules = $this->scheduleRows($branch, $today);
-                $inboundOperator = $this->inboundOperatorData($branch, $request);
-                $inboundCounts = $this->inboundCounts($branch, $dateFrom, $dateTo);
-                $inboundStats = $this->inboundPoStats($branch, $dateFrom, $dateTo, $today);
-            } elseif ($inboundSub === 'transfers') {
-                $incomingTransfers = $this->inboundTransferQuery($branch, $inboundStatus, $dateFrom, $dateTo)
-                    ->paginate(15)
-                    ->withQueryString()
-                    ->through(fn (StockTransfer $transfer) => $this->inboundTransferRow($transfer, $today));
-
-                // The PO register is not on screen for this sub-tab, but the
-                // page shell still expects the prop.
-                $inbound = new LengthAwarePaginator([], 0, 15, 1, ['path' => $request->url()]);
-                $schedules = [];
-                $inboundOperator = $this->inboundOperatorData($branch, $request);
-                $inboundCounts = $this->inboundTransferCounts($branch, $dateFrom, $dateTo);
-                $inboundStats = $this->inboundTransferStats($branch, $dateFrom, $dateTo, $today);
+                $schedules = $this->scheduleRows($today);
+                $inboundOperator = $this->inboundOperatorData($request);
+                $inboundCounts = $this->inboundCounts($dateFrom, $dateTo);
+                $inboundStats = $this->inboundPoStats($dateFrom, $dateTo, $today);
             } else {
                 // Inbound log — a read-only, event-level trail across purchase
-                // orders and incoming transfers for this branch.
-                $events = $this->inboundLogEvents($branch, $inboundStatus, $dateFrom, $dateTo);
+                // orders.
+                $events = $this->inboundLogEvents($inboundStatus, $dateFrom, $dateTo);
                 $inboundLogCounts = $this->inboundLogGroupCounts($events);
                 $page = LengthAwarePaginator::resolveCurrentPage();
 
@@ -217,105 +166,43 @@ class WarehouseController extends Controller
 
                 $inbound = new LengthAwarePaginator([], 0, 15, 1, ['path' => $request->url()]);
                 $schedules = [];
-                $inboundOperator = $this->inboundOperatorData($branch, $request);
-                $inboundCounts = $this->inboundCounts($branch, $dateFrom, $dateTo);
-                $inboundStats = $this->inboundPoStats($branch, $dateFrom, $dateTo, $today);
+                $inboundOperator = $this->inboundOperatorData($request);
+                $inboundCounts = $this->inboundCounts($dateFrom, $dateTo);
+                $inboundStats = $this->inboundPoStats($dateFrom, $dateTo, $today);
             }
         }
 
-        if ($tab === 'dispatch' && $dispatchSub === 'center') {
-            $dispatch = $this->outboundQuery($branch, $dateFrom, $dateTo, $dispatchStatus)
-                ->paginate(15)
-                ->withQueryString();
-
-            $fuel = $this->fuelForTransfers($dispatch->getCollection());
-
-            $dispatch->through(fn (StockTransfer $transfer) => $this->dispatchRow($transfer, $today, $fuel));
-
-            $dispatchCounts = $this->dispatchCounts($branch, $dateFrom, $dateTo);
-            $dispatchStats = $this->dispatchStats($branch, $dateFrom, $dateTo, $today);
-
-            $onHand = Stock::query()
-                ->where('branch_id', $branch->id)
-                ->pluck('current_stock', 'product_id');
-
-            $operator = [
-                'destinationBranches' => Branch::query()
-                    ->whereKeyNot($branch->id)
-                    ->where('holds_stock', true)
-                    ->where('is_active', true)
-                    ->orderBy('name')
-                    ->get(['id', 'name', 'code']),
-                'products' => Product::query()
-                    ->where('is_active', true)
-                    ->orderBy('name')
-                    ->get(['id', 'name', 'sku'])
-                    ->map(fn (Product $product) => [
-                        'id' => $product->id,
-                        'name' => $product->name,
-                        'sku' => $product->sku,
-                        'on_hand' => (int) $onHand->get($product->id, 0),
-                    ])
-                    ->values(),
-                'vehicles' => Vehicle::query()
-                    ->visibleTo($request->user())
-                    ->where('is_active', true)
-                    ->with(['assignments' => fn ($query) => $query
-                        ->whereDate('assignment_date', now()->toDateString())
-                        ->with('driver:id,name')])
-                    ->orderBy('name')
-                    ->get()
-                    ->map(fn (Vehicle $vehicle) => [
-                        'id' => $vehicle->id,
-                        'name' => trim($vehicle->name.' ('.$vehicle->plate_number.')'),
-                        'driver_today' => $vehicle->assignments->first()?->driver?->name,
-                    ])
-                    ->values(),
-            ];
-        }
-
-        if ($tab === 'dispatch' && $dispatchSub === 'history') {
-            // Finished loads are evidence only: no operator, no send actions.
-            $dispatchHistory = $this->dispatchHistoryQuery($branch, $dispatchStatus, $dateFrom, $dateTo)
-                ->paginate(15)
-                ->withQueryString()
-                ->through(fn (StockTransfer $transfer) => $this->dispatchRow($transfer, $today));
-
-            $dispatchHistoryCounts = $this->dispatchHistoryCounts($branch, $dateFrom, $dateTo);
-            $dispatchHistoryStats = $this->dispatchHistoryStats($branch, $dateFrom, $dateTo);
-        }
-
         if ($tab === 'aging') {
-            [$buckets, $aging] = $this->aging($branch, $request);
+            [$buckets, $aging] = $this->aging($request);
         }
 
         if ($tab === 'returns') {
-            $supplierReturns = SupplierReturnRegister::payload($request, $branch);
+            $supplierReturns = SupplierReturnRegister::payload($request);
         }
 
         if ($tab === 'locations') {
-            $locations = $this->locations($branch);
+            $locations = $this->locations();
         }
 
         if ($tab === 'stock') {
-            [$stocks, $stockSummary] = $this->stockBoard($branch, $request);
+            [$stocks, $stockSummary] = $this->stockBoard($request);
         }
 
         if ($tab === 'history') {
-            $stockHistory = $this->stockHistory($branch, $request);
+            $stockHistory = $this->stockHistory($request);
         }
 
         if ($tab === 'counts') {
-            [$counts, $countScopes, $countSummary] = $this->countBoard($branch, $countSub);
-            $countDetail = $this->countDetail($branch, $request);
+            [$counts, $countScopes, $countSummary] = $this->countBoard($countSub);
+            $countDetail = $this->countDetail($request);
         }
 
         if ($tab === 'docks') {
             if ($dockSub === 'history') {
-                $dockHistory = $this->dockHistory($branch);
+                $dockHistory = $this->dockHistory();
             } else {
-                [$docks, $dockBookings, $dockSummary] = $this->dockBoard($branch, $dockDate);
-                $dockAttachOptions = $this->dockAttachOptions($branch);
+                [$docks, $dockBookings, $dockSummary] = $this->dockBoard($dockDate);
+                $dockAttachOptions = $this->dockAttachOptions();
             }
 
             $dockVehicles = Vehicle::query()
@@ -332,58 +219,34 @@ class WarehouseController extends Controller
 
         if ($tab === 'tasks') {
             if ($taskSub === 'done') {
-                $taskDone = $this->taskDone($branch);
+                $taskDone = $this->taskDone();
             } else {
-                $tasks = $this->taskBoard($branch, $taskSub, $request->user(), $today);
+                $tasks = $this->taskBoard($taskSub, $request->user(), $today);
             }
 
-            $taskBoardStats = $this->taskStats($branch, $request->user()->id, $today);
-            $taskAssignees = $this->taskAssignees($branch);
-            $taskOptions = $this->taskOptions($branch);
+            $taskBoardStats = $this->taskStats($request->user()->id, $today);
+            $taskAssignees = $this->taskAssignees();
+            $taskOptions = $this->taskOptions();
 
             if ($canViewEveryoneTasks) {
-                $taskTeamLoad = $this->taskTeamLoad($branch, $taskAssignees, $today);
+                $taskTeamLoad = $this->taskTeamLoad($taskAssignees, $today);
             }
         }
 
         return Inertia::render('warehousing/index', [
-            'branches' => $branches->map(fn (Branch $item) => [
-                'id' => $item->id,
-                'name' => $item->name,
-                'code' => $item->code,
-                'pack_label' => $item->warehouse_pack_label,
-            ])->values(),
-            'selectedBranch' => [
-                'id' => $branch->id,
-                'name' => $branch->name,
-                'code' => $branch->code,
-                'pack_label' => $branch->warehouse_pack_label,
-                'features' => array_values(array_intersect_key(
-                    Branch::warehouseFeatureLabels(),
-                    array_filter($branch->warehouse_features ?? []),
-                )),
-            ],
             'tabs' => $tabs,
             'tab' => $tab,
-            'stats' => $this->stats($branch, $today),
-            'attention' => $this->attention($branch, $today),
+            'stats' => $this->stats($today),
+            'attention' => $this->attention($today),
             'overview' => $overview,
             'inbound' => $inbound,
             'inboundCounts' => $inboundCounts,
             'inboundStats' => $inboundStats,
-            'transfers' => $incomingTransfers,
             'logEvents' => $inboundLog,
             'inboundLogCounts' => $inboundLogCounts,
             'schedules' => $schedules,
             'inboundOperator' => $inboundOperator,
-            'dispatch' => $dispatch,
             'supplierReturns' => $supplierReturns,
-            'dispatchCounts' => $dispatchCounts,
-            'dispatchStats' => $dispatchStats,
-            'dispatchHistory' => $dispatchHistory,
-            'dispatchHistoryCounts' => $dispatchHistoryCounts,
-            'dispatchHistoryStats' => $dispatchHistoryStats,
-            'operator' => $operator,
             'aging' => $aging,
             'agingBuckets' => $buckets,
             'locations' => $locations,
@@ -415,14 +278,9 @@ class WarehouseController extends Controller
                 ->values(),
             'can' => [
                 'viewPurchaseOrders' => $request->user()->can('access-purchase-orders'),
-                'viewTransfers' => $request->user()->can('access-stock-transfers'),
                 'manageLocations' => $request->user()->can('manage-warehouse-locations'),
                 'putaway' => $request->user()->can('perform-putaway'),
-                'updateDispatchCost' => $request->user()->can('access-stock-transfers'),
-                'sendTransfers' => $request->user()->can('access-stock-transfers'),
-                'pickPack' => $request->user()->can('perform-pick-pack') && $branch->hasWarehouseFeature('bins'),
-                'receiveTransfers' => $request->user()->can('access-stock-transfers'),
-                'printTransfers' => $request->user()->can('access-stock-transfers'),
+                'pickPack' => $request->user()->can('perform-pick-pack'),
                 'viewCounts' => $request->user()->can('access-cycle-counts'),
                 'performCounts' => $request->user()->can('perform-cycle-counts'),
                 'postCounts' => $request->user()->can('post-cycle-counts'),
@@ -432,24 +290,22 @@ class WarehouseController extends Controller
                 'performTasks' => $request->user()->can('perform-tasks'),
                 'viewEveryoneTasks' => $canViewEveryoneTasks,
             ],
-            'canPrintLabels' => $branch->hasWarehouseFeature('stock_labels'),
+            'canPrintLabels' => true,
             'labelTypes' => [
-                'products' => $branch->hasWarehouseFeature('stock_labels'),
-                'locations' => $branch->hasWarehouseFeature('bins'),
-                'docks' => $branch->hasWarehouseFeature('dock_slots'),
+                'products' => true,
+                'locations' => true,
+                'docks' => true,
             ],
             'printPurchaseOrder' => $request->session()->get('print_purchase_order'),
             'filters' => [
-                'branch' => $branch->id,
                 'tab' => $tab,
                 'sub' => match ($tab) {
-                    'dispatch' => $dispatchSub,
                     'counts' => $countSub,
                     'docks' => $dockSub,
                     'tasks' => $taskSub,
                     default => $inboundSub,
                 },
-                'status' => $tab === 'dispatch' ? $dispatchStatus : $inboundStatus,
+                'status' => $inboundStatus,
                 'date_from' => $dateFrom,
                 'date_to' => $dateTo,
                 'dock_date' => $tab === 'docks' ? $dockDate : null,
@@ -459,13 +315,7 @@ class WarehouseController extends Controller
 
     public function labels(Request $request)
     {
-        $branches = $this->entitledBranches($request);
-
-        if ($branches->isEmpty()) {
-            abort(403, 'No branch in scope carries warehouse workflows.');
-        }
-
-        $branch = $this->resolveBranch($request, $branches);
+        $store = CompanySetting::active();
 
         $type = (string) $request->input('type', 'products');
 
@@ -479,29 +329,16 @@ class WarehouseController extends Controller
             $size = 'small';
         }
 
-        $requirements = [
-            'products' => ['stock_labels', 'This branch does not print stock labels.'],
-            'locations' => ['bins', 'This branch does not run bins, so it has no location labels.'],
-            'docks' => ['dock_slots', 'This branch does not run dock slots, so it has no dock signage.'],
-        ];
-
-        [$feature, $message] = $requirements[$type];
-
-        abort_unless($branch->hasWarehouseFeature($feature), 403, $message);
-
         if ($type === 'locations') {
             return response()->view('warehousing.labels-locations', [
-                'branch' => $branch,
-                'labels' => $this->locationLabels($branch),
+                'labels' => $this->locationLabels(),
                 'size' => $size,
             ]);
         }
 
         if ($type === 'docks') {
             return response()->view('warehousing.labels-docks', [
-                'branch' => $branch,
                 'docks' => WarehouseDock::query()
-                    ->where('branch_id', $branch->id)
                     ->where('is_active', true)
                     ->orderBy('sort_order')
                     ->orderBy('name')
@@ -510,7 +347,7 @@ class WarehouseController extends Controller
             ]);
         }
 
-        $labels = $branch->stocks()
+        $labels = Stock::query()
             ->with('product:id,name,sku,retail_price,barcode')
             ->where('current_stock', '>', 0)
             ->orderByDesc('current_stock')
@@ -526,7 +363,6 @@ class WarehouseController extends Controller
             ->values();
 
         return response()->view('warehousing.labels', [
-            'branch' => $branch,
             'labels' => $labels,
             'size' => $size,
         ]);
@@ -538,10 +374,9 @@ class WarehouseController extends Controller
      *
      * @return array<int, array<string, mixed>>
      */
-    protected function locationLabels(Branch $branch): array
+    protected function locationLabels(): array
     {
         $all = WarehouseLocation::query()
-            ->where('branch_id', $branch->id)
             ->get(['id', 'parent_id', 'kind', 'code', 'name', 'capacity', 'is_active']);
 
         $byId = $all->keyBy('id');
@@ -585,183 +420,16 @@ class WarehouseController extends Controller
     }
 
     /**
-     * Receive an incoming transfer from the warehousing board: the destination
-     * branch lands the goods, posts the ledger and offers bin placement.
-     */
-    public function receiveTransfer(Request $request, StockTransfer $stockTransfer)
-    {
-        $user = $request->user();
-
-        abort_unless(
-            $user->can('access-warehousing') || $user->can('access-stock-transfers'),
-            403
-        );
-
-        abort_unless(
-            $this->entitledBranches($request)->contains('id', (int) $stockTransfer->destination_branch_id),
-            403,
-            'This transfer lands at a branch outside your scope.'
-        );
-
-        if ($stockTransfer->status !== 'sent') {
-            return back()->with('error', 'Only dispatched transfers can be received.');
-        }
-
-        if ($stockTransfer->approved_status !== 'approved') {
-            return back()->with('error', 'This transfer was not approved by management.');
-        }
-
-        try {
-            $stockTransfer->load('items.product');
-            $stockTransfer->receiveInto($user->id);
-            DockBooking::completeForSource('stock_transfer_id', $stockTransfer->id);
-        } catch (\Throwable $e) {
-            report($e);
-
-            return back()->with('error', 'Could not receive this transfer: '.$e->getMessage());
-        }
-
-        $this->notifyBranch(
-            $stockTransfer->destination_branch_id,
-            'Stock Received',
-            "Transfer #{$stockTransfer->reference} items added to inventory.",
-            route('stock-transfers.index')
-        );
-
-        $this->notifyBranch(
-            $stockTransfer->source_branch_id,
-            'Transfer Completed',
-            "Transfer #{$stockTransfer->reference} was received by destination.",
-            route('stock-transfers.index')
-        );
-
-        $payload = $this->putawayPayloadFor(
-            $stockTransfer->destinationBranch,
-            $stockTransfer->items->map(fn ($item) => [
-                'product_id' => (int) $item->product_id,
-                'name' => $item->product?->name ?? 'Product',
-                'quantity' => Quantity::normalize($item->quantity),
-            ])->values()->all(),
-            'stock_transfer',
-            $stockTransfer->id,
-        );
-
-        $flash = back()->with('success', "{$stockTransfer->reference} received — stock added to {$stockTransfer->destinationBranch?->name}.");
-
-        return $payload ? $flash->with('putaway', $payload) : $flash;
-    }
-
-    /**
-     * Bin placement prompt for a branch that runs bins. Mirrors the purchase
-     * order receipt prompt so both land in the same putaway dialog.
-     *
-     * @param  array<int, array{product_id: int, name: string, quantity: int}>  $items
-     * @return array<string, mixed>|null
-     */
-    protected function putawayPayloadFor(?Branch $branch, array $items, ?string $sourceType = null, ?int $sourceId = null): ?array
-    {
-        $user = request()->user();
-
-        if (! $branch || $items === [] || ! $user?->can('perform-putaway')) {
-            return null;
-        }
-
-        if ($branch->warehouse_pack === Branch::WAREHOUSE_PACK_NONE
-            || ! $branch->hasWarehouseFeature('bins')) {
-            return null;
-        }
-
-        $locations = WarehouseLocation::query()
-            ->where('branch_id', $branch->id)
-            ->where('is_active', true)
-            ->orderBy('sort_order')
-            ->orderBy('code')
-            ->get();
-
-        $bins = $locations
-            ->where('kind', WarehouseLocation::KIND_BIN)
-            ->where('is_quarantine', false);
-
-        if ($bins->isEmpty()) {
-            return null;
-        }
-
-        $indexed = $locations->keyBy('id');
-        $usage = StockLocationAllocation::query()
-            ->where('branch_id', $branch->id)
-            ->selectRaw('warehouse_location_id, SUM(quantity) AS units')
-            ->groupBy('warehouse_location_id')
-            ->pluck('units', 'warehouse_location_id');
-
-        $pathFor = function (WarehouseLocation $node) use ($indexed): string {
-            $parts = [$node->code];
-            $cursor = $node;
-
-            while ($cursor->parent_id && $indexed->has($cursor->parent_id)) {
-                $cursor = $indexed->get($cursor->parent_id);
-                array_unshift($parts, $cursor->code);
-            }
-
-            return implode(' / ', $parts);
-        };
-
-        return [
-            'branch_id' => $branch->id,
-            'branch_name' => $branch->name,
-            'source_type' => $sourceType,
-            'source_id' => $sourceId,
-            'items' => $items,
-            'bins' => $bins->map(function (WarehouseLocation $bin) use ($pathFor, $usage) {
-                $used = (int) ($usage[$bin->id] ?? 0);
-
-                return [
-                    'id' => $bin->id,
-                    'path' => $pathFor($bin),
-                    'free' => $bin->capacity === null ? null : max(0, $bin->capacity - $used),
-                ];
-            })->values(),
-        ];
-    }
-
-    /**
-     * @return Collection<int, Branch>
-     */
-    protected function entitledBranches(Request $request): Collection
-    {
-        $user = $request->user();
-
-        $query = Branch::query()
-            ->where('warehouse_pack', '!=', Branch::WAREHOUSE_PACK_NONE)
-            ->orderBy('name');
-
-        if (! $user->isGlobal()) {
-            $query->whereKey($user->branch_id ?? 0);
-        }
-
-        return $query->get();
-    }
-
-    protected function resolveBranch(Request $request, Collection $branches): Branch
-    {
-        $requested = (int) $request->input('branch', 0);
-
-        return $branches->firstWhere('id', $requested) ?? $branches->first();
-    }
-
-    /**
      * @return array<int, array{id: string, label: string, icon: string, enabled: bool}>
      */
-    protected function tabsFor(Branch $branch, ?User $user = null): array
+    protected function tabsFor(?User $user = null): array
     {
-        return array_map(function (array $tab) use ($branch, $user) {
-            $enabled = (! isset($tab['feature']) || $branch->hasWarehouseFeature($tab['feature']))
-                && $this->tabAllowed($tab, $user);
-
+        return array_map(function (array $tab) use ($user) {
             return [
                 'id' => $tab['id'],
                 'label' => $tab['label'],
                 'icon' => $tab['icon'],
-                'enabled' => $enabled,
+                'enabled' => $this->tabAllowed($tab, $user),
             ];
         }, self::TABS);
     }
@@ -815,19 +483,11 @@ class WarehouseController extends Controller
         $status = (string) $request->input('status', '');
 
         $allowed = match ($sub) {
-            'transfers' => self::INBOUND_TRANSFER_STATUSES,
             'log' => self::INBOUND_LOG_GROUPS,
             default => self::INBOUND_STATUSES,
         };
 
         return in_array($status, $allowed, true) ? $status : null;
-    }
-
-    protected function dispatchSub(Request $request): string
-    {
-        $sub = (string) $request->input('sub', 'center');
-
-        return in_array($sub, self::DISPATCH_SUBTABS, true) ? $sub : 'center';
     }
 
     protected function countSub(Request $request): string
@@ -869,21 +529,11 @@ class WarehouseController extends Controller
         return now()->toDateString();
     }
 
-    protected function dispatchStatus(Request $request, string $sub = 'center'): ?string
-    {
-        $status = (string) $request->input('status', '');
-
-        $allowed = $sub === 'history' ? self::DISPATCH_HISTORY_STATUSES : self::DISPATCH_CENTER_STATUSES;
-
-        return in_array($status, $allowed, true) ? $status : null;
-    }
-
     /**
      * The PO & Deliveries register: every purchase order in the window,
      * whatever its state, newest expected date first.
      */
     protected function inboundRegistryQuery(
-        Branch $branch,
         ?string $status = null,
         ?string $dateFrom = null,
         ?string $dateTo = null,
@@ -900,7 +550,6 @@ class WarehouseController extends Controller
                     ->latest()
                     ->limit(10),
             ])
-            ->where('branch_id', $branch->id)
             ->when($status, fn ($query) => $query->where('status', $status))
             ->when($dateFrom, fn ($query) => $query->whereRaw(
                 'COALESCE(expected_delivery_date, order_date)::date >= ?',
@@ -917,10 +566,9 @@ class WarehouseController extends Controller
     /**
      * @return array{all: int, awaiting: int, confirmed: int, partial: int, received: int, cancelled: int}
      */
-    protected function inboundCounts(Branch $branch, ?string $dateFrom, ?string $dateTo): array
+    protected function inboundCounts(?string $dateFrom, ?string $dateTo): array
     {
         $rows = PurchaseOrder::query()
-            ->where('branch_id', $branch->id)
             ->when($dateFrom, fn ($query) => $query->whereRaw(
                 'COALESCE(expected_delivery_date, order_date)::date >= ?',
                 [$dateFrom]
@@ -947,12 +595,11 @@ class WarehouseController extends Controller
     /**
      * @return array{awaiting: int, confirmed: int, overdue: int, partial: int, received: int, value: float}
      */
-    protected function inboundPoStats(Branch $branch, ?string $dateFrom, ?string $dateTo, $today): array
+    protected function inboundPoStats(?string $dateFrom, ?string $dateTo, $today): array
     {
-        $counts = $this->inboundCounts($branch, $dateFrom, $dateTo);
+        $counts = $this->inboundCounts($dateFrom, $dateTo);
 
         $overdue = PurchaseOrder::query()
-            ->where('branch_id', $branch->id)
             ->whereIn('status', ['ordered', 'partial'])
             ->whereNotNull('expected_delivery_date')
             ->whereDate('expected_delivery_date', '<', $today)
@@ -967,7 +614,6 @@ class WarehouseController extends Controller
             ->count();
 
         $value = PurchaseOrder::query()
-            ->where('branch_id', $branch->id)
             ->whereIn('status', ['draft', 'ordered', 'partial'])
             ->when($dateFrom, fn ($query) => $query->whereRaw(
                 'COALESCE(expected_delivery_date, order_date)::date >= ?',
@@ -990,138 +636,13 @@ class WarehouseController extends Controller
     }
 
     /**
-     * Incoming transfers: everything approved, on the road, landed or denied
-     * with this branch as the destination, newest first.
-     */
-    protected function inboundTransferQuery(
-        Branch $branch,
-        ?string $bucket = null,
-        ?string $dateFrom = null,
-        ?string $dateTo = null,
-    ) {
-        return StockTransfer::query()
-            ->with([
-                'sourceBranch:id,name,code',
-                'vehicle:id,name,plate_number',
-                'driver:id,name',
-                'assignedToUser:id,name',
-                'receivedBy:id,name',
-                'items.product:id,name,sku',
-            ])
-            ->withCount('items')
-            ->where('destination_branch_id', $branch->id)
-            ->whereIn('status', self::TRANSFER_DESTINATION_STATUSES)
-            ->when($bucket, fn ($query) => $this->applyTransferBucket($query, $bucket))
-            ->when($dateFrom, fn ($query) => $query->whereRaw(
-                'COALESCE(delivery_time, transfer_date)::date >= ?',
-                [$dateFrom]
-            ))
-            ->when($dateTo, fn ($query) => $query->whereRaw(
-                'COALESCE(delivery_time, transfer_date)::date <= ?',
-                [$dateTo]
-            ))
-            ->orderByRaw("CASE status WHEN 'sent' THEN 0 WHEN 'accepted' THEN 1 WHEN 'received' THEN 2 WHEN 'denied' THEN 3 WHEN 'rejected' THEN 4 ELSE 5 END")
-            ->orderByRaw('COALESCE(delivery_time, transfer_date) desc')
-            ->orderByDesc('id');
-    }
-
-    protected function applyTransferBucket($query, string $bucket)
-    {
-        return match ($bucket) {
-            'expected' => $query->where('status', 'accepted'),
-            'inbound' => $query->where('status', 'sent'),
-            'received' => $query->where('status', 'received'),
-            'denied' => $query->whereIn('status', ['denied', 'rejected', 'cancelled']),
-            default => $query,
-        };
-    }
-
-    /**
-     * @return array{all: int, expected: int, inbound: int, received: int, denied: int}
-     */
-    protected function inboundTransferCounts(Branch $branch, ?string $dateFrom, ?string $dateTo): array
-    {
-        $rows = StockTransfer::query()
-            ->where('destination_branch_id', $branch->id)
-            ->whereIn('status', self::TRANSFER_DESTINATION_STATUSES)
-            ->when($dateFrom, fn ($query) => $query->whereRaw(
-                'COALESCE(delivery_time, transfer_date)::date >= ?',
-                [$dateFrom]
-            ))
-            ->when($dateTo, fn ($query) => $query->whereRaw(
-                'COALESCE(delivery_time, transfer_date)::date <= ?',
-                [$dateTo]
-            ))
-            ->selectRaw('status, COUNT(*) as total')
-            ->groupBy('status')
-            ->pluck('total', 'status');
-
-        $counts = [
-            'expected' => (int) ($rows['accepted'] ?? 0),
-            'inbound' => (int) ($rows['sent'] ?? 0),
-            'received' => (int) ($rows['received'] ?? 0),
-            'denied' => (int) ($rows['denied'] ?? 0)
-                + (int) ($rows['rejected'] ?? 0)
-                + (int) ($rows['cancelled'] ?? 0),
-        ];
-
-        return ['all' => array_sum($counts)] + $counts;
-    }
-
-    /**
-     * @return array{expected: int, inbound: int, received: int, denied: int, units: int, overdue: int}
-     */
-    protected function inboundTransferStats(Branch $branch, ?string $dateFrom, ?string $dateTo, $today): array
-    {
-        $counts = $this->inboundTransferCounts($branch, $dateFrom, $dateTo);
-
-        $units = StockTransferItem::query()
-            ->join('stock_transfers', 'stock_transfers.id', '=', 'stock_transfer_items.stock_transfer_id')
-            ->where('stock_transfers.destination_branch_id', $branch->id)
-            ->where('stock_transfers.status', 'sent')
-            ->when($dateFrom, fn ($query) => $query->whereRaw(
-                'COALESCE(stock_transfers.delivery_time, stock_transfers.transfer_date)::date >= ?',
-                [$dateFrom]
-            ))
-            ->when($dateTo, fn ($query) => $query->whereRaw(
-                'COALESCE(stock_transfers.delivery_time, stock_transfers.transfer_date)::date <= ?',
-                [$dateTo]
-            ))
-            ->sum('stock_transfer_items.quantity');
-
-        $overdue = StockTransfer::query()
-            ->where('destination_branch_id', $branch->id)
-            ->where('status', 'sent')
-            ->whereNotNull('delivery_time')
-            ->whereDate('delivery_time', '<', $today)
-            ->when($dateFrom, fn ($query) => $query->whereRaw(
-                'COALESCE(delivery_time, transfer_date)::date >= ?',
-                [$dateFrom]
-            ))
-            ->when($dateTo, fn ($query) => $query->whereRaw(
-                'COALESCE(delivery_time, transfer_date)::date <= ?',
-                [$dateTo]
-            ))
-            ->count();
-
-        return [
-            'expected' => $counts['expected'],
-            'inbound' => $counts['inbound'],
-            'received' => $counts['received'],
-            'denied' => $counts['denied'],
-            'units' => Quantity::normalize($units),
-            'overdue' => $overdue,
-        ];
-    }
-
-    /**
-     * Every inbound event this branch saw in the window: purchase order
-     * generated/confirmed/cancelled, each receipt (including short-closes), and
-     * the incoming transfer lifecycle. Read-only — nothing here mutates.
+     * Every inbound event in the window: purchase order
+     * generated/confirmed/cancelled and each receipt (including short-closes).
+     * Read-only — nothing here mutates.
      *
      * @return Collection<int, array<string, mixed>>
      */
-    protected function inboundLogEvents(Branch $branch, ?string $group, ?string $dateFrom, ?string $dateTo): Collection
+    protected function inboundLogEvents(?string $group, ?string $dateFrom, ?string $dateTo): Collection
     {
         $from = $dateFrom ? Carbon::parse($dateFrom)->startOfDay() : null;
         $to = $dateTo ? Carbon::parse($dateTo)->endOfDay() : null;
@@ -1141,7 +662,6 @@ class WarehouseController extends Controller
                     ->with('sentBy:id,name')
                     ->orderBy('id'),
             ])
-            ->where('branch_id', $branch->id)
             ->get();
 
         foreach ($orders as $order) {
@@ -1233,94 +753,6 @@ class WarehouseController extends Controller
             }
         }
 
-        $transfers = StockTransfer::query()
-            ->with([
-                'sourceBranch:id,name,code',
-                'approvedBy:id,name',
-                'receivedBy:id,name',
-                'driver:id,name',
-                'assignedToUser:id,name',
-                'vehicle:id,name,plate_number',
-                'items',
-            ])
-            ->where('destination_branch_id', $branch->id)
-            ->whereIn('status', self::TRANSFER_DESTINATION_STATUSES)
-            ->get();
-
-        foreach ($transfers as $transfer) {
-            $units = Quantity::normalize($transfer->items->sum('quantity'));
-
-            $base = [
-                'document' => $transfer->reference ?? "Transfer #{$transfer->id}",
-                'document_type' => 'transfer',
-                'document_id' => $transfer->id,
-                'party' => $transfer->sourceBranch?->name ?? 'Source branch',
-                'status' => $transfer->status,
-                'expected' => optional($transfer->delivery_time ?? $transfer->transfer_date)->toDateString(),
-                'notes' => $transfer->notes,
-                'amount' => $transfer->delivery_cost === null ? null : (float) $transfer->delivery_cost,
-                'units' => $units,
-                'damaged' => 0,
-                'missing' => 0,
-                'actor' => null,
-                'date_only' => false,
-            ];
-
-            if ($transfer->approved_at && $transfer->approved_status === 'approved') {
-                $events->push(array_merge($base, [
-                    'id' => 'tr-'.$transfer->id.'-approved',
-                    'kind' => 'tr_approved',
-                    'group' => 'transfers',
-                    'actor' => $transfer->approvedBy?->name,
-                    '_at' => $transfer->approved_at->copy(),
-                ]));
-            }
-
-            if ($transfer->approved_at && $transfer->approved_status === 'rejected') {
-                $events->push(array_merge($base, [
-                    'id' => 'tr-'.$transfer->id.'-denied',
-                    'kind' => 'tr_denied',
-                    'group' => 'transfers',
-                    'actor' => $transfer->approvedBy?->name,
-                    '_at' => $transfer->approved_at->copy(),
-                ]));
-            }
-
-            if (in_array($transfer->status, ['sent', 'received'], true)) {
-                $dispatched = $transfer->delivery_time ?? $transfer->transfer_date ?? $transfer->updated_at;
-
-                if ($dispatched) {
-                    $events->push(array_merge($base, [
-                        'id' => 'tr-'.$transfer->id.'-dispatched',
-                        'kind' => 'tr_dispatched',
-                        'group' => 'transfers',
-                        'actor' => $transfer->driver?->name ?? $transfer->assignedToUser?->name,
-                        'date_only' => true,
-                        '_at' => $dispatched->copy()->startOfDay(),
-                    ]));
-                }
-            }
-
-            if ($transfer->received_at) {
-                $events->push(array_merge($base, [
-                    'id' => 'tr-'.$transfer->id.'-received',
-                    'kind' => 'tr_received',
-                    'group' => 'transfers',
-                    'actor' => $transfer->receivedBy?->name,
-                    '_at' => $transfer->received_at->copy(),
-                ]));
-            }
-
-            if ($transfer->status === 'cancelled' && $transfer->updated_at) {
-                $events->push(array_merge($base, [
-                    'id' => 'tr-'.$transfer->id.'-cancelled',
-                    'kind' => 'tr_cancelled',
-                    'group' => 'transfers',
-                    '_at' => $transfer->updated_at->copy(),
-                ]));
-            }
-        }
-
         return $events
             ->filter(fn (array $event) => $group === null || $event['group'] === $group)
             ->filter(function (array $event) use ($from, $to) {
@@ -1342,11 +774,11 @@ class WarehouseController extends Controller
 
     /**
      * @param  Collection<int, array<string, mixed>>  $events
-     * @return array{all: int, orders: int, receipts: int, transfers: int}
+     * @return array{all: int, orders: int, receipts: int}
      */
     protected function inboundLogGroupCounts(Collection $events): array
     {
-        $counts = ['orders' => 0, 'receipts' => 0, 'transfers' => 0];
+        $counts = ['orders' => 0, 'receipts' => 0];
 
         foreach ($events as $event) {
             $counts[$event['group']]++;
@@ -1355,7 +787,7 @@ class WarehouseController extends Controller
         return ['all' => $events->count()] + $counts;
     }
 
-    protected function deliveryQuery(Branch $branch, ?string $dateFrom = null, ?string $dateTo = null)
+    protected function deliveryQuery(?string $dateFrom = null, ?string $dateTo = null)
     {
         return PurchaseOrder::query()
             ->with([
@@ -1365,7 +797,6 @@ class WarehouseController extends Controller
                 'receipts.user:id,name',
                 'receipts.items',
             ])
-            ->where('branch_id', $branch->id)
             ->whereIn('status', ['ordered', 'partial'])
             ->when($dateFrom, fn ($query) => $query->whereRaw(
                 'COALESCE(expected_delivery_date, order_date)::date >= ?',
@@ -1382,15 +813,13 @@ class WarehouseController extends Controller
     /**
      * @return Collection<int, array<string, mixed>>
      */
-    protected function scheduleRows(Branch $branch, $today): Collection
+    protected function scheduleRows($today): Collection
     {
         return SupplierDeliverySchedule::query()
-            ->where('branch_id', $branch->id)
             ->with([
                 'supplier:id,name,phone',
                 'items.product:id,name,sku',
                 'purchaseOrders' => fn ($query) => $query
-                    ->withoutGlobalScope(\App\Models\Scopes\BranchScope::class)
                     ->whereIn('status', ['draft', 'ordered', 'partial'])
                     ->orderByDesc('id'),
             ])
@@ -1438,7 +867,7 @@ class WarehouseController extends Controller
     /**
      * @return array<string, mixed>
      */
-    protected function inboundOperatorData(Branch $branch, Request $request): array
+    protected function inboundOperatorData(Request $request): array
     {
         $user = $request->user();
 
@@ -1453,12 +882,10 @@ class WarehouseController extends Controller
             ->get(['id', 'name', 'sku', 'buying_price']);
 
         $onHand = Stock::query()
-            ->where('branch_id', $branch->id)
             ->pluck('current_stock', 'product_id');
 
         $lastCosts = PurchaseOrderItem::query()
             ->join('purchase_orders', 'purchase_orders.id', '=', 'purchase_order_items.purchase_order_id')
-            ->where('purchase_orders.branch_id', $branch->id)
             ->whereNotNull('purchase_order_items.unit_cost')
             ->orderByDesc('purchase_orders.id')
             ->orderByDesc('purchase_order_items.id')
@@ -1467,8 +894,7 @@ class WarehouseController extends Controller
             ->pluck('unit_cost', 'product_id');
 
         return [
-            'pack' => $branch->warehouse_pack,
-            'receivesDeliveries' => (bool) $branch->receives_supplier_deliveries,
+            'receivesDeliveries' => true,
             'suppliers' => $suppliers->map(fn (Supplier $supplier) => [
                 'id' => $supplier->id,
                 'name' => $supplier->name,
@@ -1488,252 +914,24 @@ class WarehouseController extends Controller
                 ];
             })->values(),
             'can' => [
-                'create' => $user->can('access-purchase-orders') && (bool) $branch->receives_supplier_deliveries,
-                'confirm' => $user->can('access-purchase-orders') && (bool) $branch->receives_supplier_deliveries,
+                'create' => $user->can('access-purchase-orders'),
+                'confirm' => $user->can('access-purchase-orders'),
                 'receive' => $user->can('receive-purchase-order') || $user->can('access-purchase-orders'),
                 'cancel' => $user->can('access-purchase-orders'),
-                'manageSchedules' => $user->can('manage-delivery-schedules') && (bool) $branch->receives_supplier_deliveries,
+                'manageSchedules' => $user->can('manage-delivery-schedules'),
                 'generate' => $user->can('manage-delivery-schedules') && $user->can('access-purchase-orders'),
                 'print' => $user->can('access-purchase-orders'),
                 'email' => $user->can('edit-purchase-order'),
-                'receiveTransfer' => $user->can('access-warehousing') || $user->can('access-stock-transfers'),
-                'printTransfers' => $user->can('access-stock-transfers'),
             ],
         ];
     }
 
-    protected function dispatchQuery(Branch $branch)
+    /**
+     * @return array{due: int, overdue: int, stock_value: float, stock_lines: int, spend_30d: float, spend_unpaid: float}
+     */
+    protected function stats($today): array
     {
-        return StockTransfer::query()
-            ->with(['destinationBranch:id,name', 'vehicle:id,name,plate_number', 'assignedToUser:id,name', 'driver:id,name'])
-            ->where('source_branch_id', $branch->id)
-            ->where('status', 'sent')
-            ->orderByRaw('COALESCE(delivery_time, transfer_date) asc')
-            ->orderBy('id');
-    }
-
-    /**
-     * Everything the warehouse still has to put on the road: drafts and
-     * accepted transfers waiting for delivery details, plus sent ones.
-     */
-    protected function outboundQuery(
-        Branch $branch,
-        ?string $dateFrom = null,
-        ?string $dateTo = null,
-        ?string $bucket = null,
-    ) {
-        return StockTransfer::query()
-            ->with(['destinationBranch:id,name', 'vehicle:id,name,plate_number', 'assignedToUser:id,name', 'driver:id,name', 'pickedBy:id,name', 'packedBy:id,name', 'items.product:id,name,sku', 'pickLines.product:id,name,sku'])
-            ->withCount('items')
-            ->where('source_branch_id', $branch->id)
-            ->whereIn('status', ['draft', 'initiated', 'accepted', 'sent'])
-            ->when($bucket === 'waiting', fn ($query) => $query->whereIn('status', ['draft', 'initiated']))
-            ->when($bucket === 'ready', fn ($query) => $query->where('status', 'accepted'))
-            ->when($bucket === 'road', fn ($query) => $query->where('status', 'sent'))
-            ->when($dateFrom, fn ($query) => $query->whereRaw(
-                'COALESCE(delivery_time, transfer_date)::date >= ?',
-                [$dateFrom]
-            ))
-            ->when($dateTo, fn ($query) => $query->whereRaw(
-                'COALESCE(delivery_time, transfer_date)::date <= ?',
-                [$dateTo]
-            ))
-            ->orderByRaw("CASE status WHEN 'sent' THEN 0 WHEN 'accepted' THEN 1 WHEN 'initiated' THEN 2 ELSE 3 END")
-            ->orderByRaw('COALESCE(delivery_time, transfer_date) asc')
-            ->orderBy('id');
-    }
-
-    /**
-     * Live centre chips: everything still on this branch's plate.
-     *
-     * @return array{all: int, waiting: int, ready: int, road: int}
-     */
-    protected function dispatchCounts(Branch $branch, ?string $dateFrom = null, ?string $dateTo = null): array
-    {
-        $rows = StockTransfer::query()
-            ->where('source_branch_id', $branch->id)
-            ->whereIn('status', ['draft', 'initiated', 'accepted', 'sent'])
-            ->when($dateFrom, fn ($query) => $query->whereRaw('COALESCE(delivery_time, transfer_date)::date >= ?', [$dateFrom]))
-            ->when($dateTo, fn ($query) => $query->whereRaw('COALESCE(delivery_time, transfer_date)::date <= ?', [$dateTo]))
-            ->selectRaw('status, COUNT(*) AS total')
-            ->groupBy('status')
-            ->pluck('total', 'status');
-
-        $waiting = (int) ($rows['draft'] ?? 0) + (int) ($rows['initiated'] ?? 0);
-
-        return [
-            'all' => $waiting + (int) ($rows['accepted'] ?? 0) + (int) ($rows['sent'] ?? 0),
-            'waiting' => $waiting,
-            'ready' => (int) ($rows['accepted'] ?? 0),
-            'road' => (int) ($rows['sent'] ?? 0),
-        ];
-    }
-
-    /**
-     * The centre strip describes the live road, plus how many loads finished
-     * in the last 30 days (one tap across to the history).
-     *
-     * @return array{queue: int, ready: int, road: int, overdue: int, completed: int}
-     */
-    protected function dispatchStats(Branch $branch, ?string $dateFrom, ?string $dateTo, $today): array
-    {
-        $counts = $this->dispatchCounts($branch, $dateFrom, $dateTo);
-
-        $overdue = StockTransfer::query()
-            ->where('source_branch_id', $branch->id)
-            ->where('status', 'sent')
-            ->whereNotNull('delivery_time')
-            ->whereDate('delivery_time', '<', $today)
-            ->when($dateFrom, fn ($query) => $query->whereRaw('COALESCE(delivery_time, transfer_date)::date >= ?', [$dateFrom]))
-            ->when($dateTo, fn ($query) => $query->whereRaw('COALESCE(delivery_time, transfer_date)::date <= ?', [$dateTo]))
-            ->count();
-
-        $completed = StockTransfer::query()
-            ->where('source_branch_id', $branch->id)
-            ->whereIn('status', self::DISPATCH_COMPLETED_STATUSES)
-            ->whereRaw('COALESCE(delivery_time, transfer_date)::date >= ?', [now()->subDays(30)->toDateString()])
-            ->count();
-
-        return [
-            'queue' => $counts['waiting'] + $counts['ready'],
-            'ready' => $counts['ready'],
-            'road' => $counts['road'],
-            'overdue' => $overdue,
-            'completed' => $completed,
-        ];
-    }
-
-    /**
-     * Dispatch history: loads that left this branch and are now finished —
-     * delivered, denied or cancelled — newest first, kept as evidence.
-     */
-    protected function dispatchHistoryQuery(
-        Branch $branch,
-        ?string $bucket = null,
-        ?string $dateFrom = null,
-        ?string $dateTo = null,
-    ) {
-        return StockTransfer::query()
-            ->with(['destinationBranch:id,name', 'vehicle:id,name,plate_number', 'assignedToUser:id,name', 'driver:id,name', 'pickedBy:id,name', 'packedBy:id,name', 'items.product:id,name,sku', 'pickLines.product:id,name,sku'])
-            ->withCount('items')
-            ->where('source_branch_id', $branch->id)
-            ->whereIn('status', self::DISPATCH_COMPLETED_STATUSES)
-            ->when($bucket === 'delivered', fn ($query) => $query->where('status', 'received'))
-            ->when($bucket === 'closed', fn ($query) => $query->whereIn('status', ['denied', 'rejected', 'cancelled']))
-            ->when($dateFrom, fn ($query) => $query->whereRaw(
-                'COALESCE(delivery_time, transfer_date)::date >= ?',
-                [$dateFrom]
-            ))
-            ->when($dateTo, fn ($query) => $query->whereRaw(
-                'COALESCE(delivery_time, transfer_date)::date <= ?',
-                [$dateTo]
-            ))
-            ->orderByRaw('COALESCE(delivery_time, transfer_date) desc')
-            ->orderBy('id');
-    }
-
-    /**
-     * @return array{all: int, delivered: int, closed: int}
-     */
-    protected function dispatchHistoryCounts(Branch $branch, ?string $dateFrom = null, ?string $dateTo = null): array
-    {
-        $rows = StockTransfer::query()
-            ->where('source_branch_id', $branch->id)
-            ->whereIn('status', self::DISPATCH_COMPLETED_STATUSES)
-            ->when($dateFrom, fn ($query) => $query->whereRaw('COALESCE(delivery_time, transfer_date)::date >= ?', [$dateFrom]))
-            ->when($dateTo, fn ($query) => $query->whereRaw('COALESCE(delivery_time, transfer_date)::date <= ?', [$dateTo]))
-            ->selectRaw('status, COUNT(*) AS total')
-            ->groupBy('status')
-            ->pluck('total', 'status');
-
-        $delivered = (int) ($rows['received'] ?? 0);
-        $closed = (int) ($rows['denied'] ?? 0) + (int) ($rows['rejected'] ?? 0) + (int) ($rows['cancelled'] ?? 0);
-
-        return [
-            'all' => $delivered + $closed,
-            'delivered' => $delivered,
-            'closed' => $closed,
-        ];
-    }
-
-    /**
-     * @return array{delivered: int, closed: int, loads: int, spend: float}
-     */
-    protected function dispatchHistoryStats(Branch $branch, ?string $dateFrom, ?string $dateTo): array
-    {
-        $counts = $this->dispatchHistoryCounts($branch, $dateFrom, $dateTo);
-
-        $spend = (float) StockTransfer::query()
-            ->where('source_branch_id', $branch->id)
-            ->whereIn('status', self::DISPATCH_COMPLETED_STATUSES)
-            ->where('delivery_type', 'external')
-            ->whereNotNull('delivery_cost')
-            ->when($dateFrom, fn ($query) => $query->whereRaw('COALESCE(delivery_time, transfer_date)::date >= ?', [$dateFrom]))
-            ->when($dateTo, fn ($query) => $query->whereRaw('COALESCE(delivery_time, transfer_date)::date <= ?', [$dateTo]))
-            ->sum('delivery_cost');
-
-        return [
-            'delivered' => $counts['delivered'],
-            'closed' => $counts['closed'],
-            'loads' => $counts['all'],
-            'spend' => round($spend, 2),
-        ];
-    }
-
-    /**
-     * Fuel issued per vehicle for the day a transfer left — the internal
-     * dispatch cost. Keyed "vehicleId|Y-m-d" so a page of transfers resolves
-     * with one query.
-     *
-     * @param  \Illuminate\Support\Collection<int, StockTransfer>  $transfers
-     * @return array<string, float>
-     */
-    protected function fuelForTransfers($transfers): array
-    {
-        $pairs = $transfers
-            ->filter(fn (StockTransfer $transfer) => $transfer->delivery_type === 'internal' && $transfer->vehicle_id)
-            ->map(fn (StockTransfer $transfer) => [
-                'vehicle_id' => (int) $transfer->vehicle_id,
-                'date' => ($transfer->delivery_time ?? $transfer->transfer_date)?->toDateString(),
-            ])
-            ->filter(fn (array $pair) => $pair['date'] !== null);
-
-        if ($pairs->isEmpty()) {
-            return [];
-        }
-
-        $dates = $pairs->pluck('date')->sort()->values();
-
-        // Cost for the day = start amount + top-ups - change returned.
-        $sums = VehicleFuelEntry::query()
-            ->whereIn('vehicle_id', $pairs->pluck('vehicle_id')->unique())
-            ->whereBetween('entry_date', [$dates->first(), $dates->last()])
-            ->selectRaw(
-                'vehicle_id, entry_date, SUM(CASE WHEN entry_type = ? THEN -amount WHEN entry_type IN (?, ?) THEN amount ELSE 0 END) AS total',
-                [VehicleFuelEntry::TYPE_CHANGE, VehicleFuelEntry::TYPE_START_AMOUNT, VehicleFuelEntry::TYPE_TOP_UP]
-            )
-            ->groupBy('vehicle_id', 'entry_date')
-            ->get();
-
-        $map = [];
-
-        foreach ($sums as $row) {
-            $date = $row->entry_date instanceof \Carbon\CarbonInterface
-                ? $row->entry_date->toDateString()
-                : (string) $row->entry_date;
-
-            $map[$row->vehicle_id.'|'.$date] = round((float) $row->total, 2);
-        }
-
-        return $map;
-    }
-
-    /**
-     * @return array{due: int, overdue: int, dispatch: int, dispatch_overdue: int, stock_value: float, stock_lines: int, spend_30d: float, spend_unpaid: float}
-     */
-    protected function stats(Branch $branch, $today): array
-    {
-        $deliveries = $this->deliveryQuery($branch);
+        $deliveries = $this->deliveryQuery();
 
         $due = (clone $deliveries)->count();
         $overdue = (clone $deliveries)
@@ -1741,17 +939,7 @@ class WarehouseController extends Controller
             ->whereDate('expected_delivery_date', '<', $today)
             ->count();
 
-        $dispatch = $this->dispatchQuery($branch);
-
-        $dispatchDue = $this->outboundQuery($branch)
-            ->whereIn('status', ['accepted', 'sent'])
-            ->count();
-        $dispatchOverdue = (clone $dispatch)
-            ->whereNotNull('delivery_time')
-            ->whereDate('delivery_time', '<', $today)
-            ->count();
-
-        $stock = $branch->stocks()
+        $stock = Stock::query()
             ->where('current_stock', '>', 0)
             ->join('products', 'products.id', '=', 'stocks.product_id')
             ->selectRaw('COUNT(*) AS lines, COALESCE(SUM(stocks.current_stock * products.retail_price), 0) AS value')
@@ -1760,27 +948,16 @@ class WarehouseController extends Controller
         $cutoff = now()->subDays(30)->startOfDay();
 
         $poCosts = PurchaseOrder::query()
-            ->where('branch_id', $branch->id)
             ->where('status', 'received')
             ->where('received_at', '>=', $cutoff)
             ->whereNotNull('delivery_cost');
 
-        $carrierCosts = StockTransfer::query()
-            ->where('source_branch_id', $branch->id)
-            ->where('delivery_type', 'external')
-            ->whereIn('status', ['sent', 'received'])
-            ->whereNotNull('delivery_cost')
-            ->whereRaw('COALESCE(delivery_time, transfer_date) >= ?', [$cutoff->toDateString()]);
-
-        $spend = round((float) (clone $poCosts)->sum('delivery_cost') + (float) (clone $carrierCosts)->sum('delivery_cost'), 2);
-        $unpaid = round((float) (clone $poCosts)->where('delivery_cost_paid', false)->sum('delivery_cost')
-            + (float) (clone $carrierCosts)->where('delivery_cost_paid', false)->sum('delivery_cost'), 2);
+        $spend = round((float) (clone $poCosts)->sum('delivery_cost'), 2);
+        $unpaid = round((float) (clone $poCosts)->where('delivery_cost_paid', false)->sum('delivery_cost'), 2);
 
         return [
             'due' => $due,
             'overdue' => $overdue,
-            'dispatch' => $dispatchDue,
-            'dispatch_overdue' => $dispatchOverdue,
             'stock_value' => round((float) ($stock->value ?? 0), 2),
             'stock_lines' => (int) ($stock->lines ?? 0),
             'spend_30d' => $spend,
@@ -1791,11 +968,11 @@ class WarehouseController extends Controller
     /**
      * @return array<int, array<string, mixed>>
      */
-    protected function attention(Branch $branch, $today): array
+    protected function attention($today): array
     {
         $items = [];
 
-        $orders = $this->deliveryQuery($branch)
+        $orders = $this->deliveryQuery()
             ->whereNotNull('expected_delivery_date')
             ->whereDate('expected_delivery_date', '<', $today)
             ->limit(5)
@@ -1812,51 +989,30 @@ class WarehouseController extends Controller
             ];
         }
 
-        $transfers = $this->dispatchQuery($branch)
-            ->whereNotNull('delivery_time')
-            ->whereDate('delivery_time', '<', $today)
-            ->limit(5)
-            ->get();
+        $placed = StockLocationAllocation::query()
+            ->selectRaw('product_id, SUM(quantity) AS units')
+            ->groupBy('product_id')
+            ->pluck('units', 'product_id');
 
-        foreach ($transfers as $transfer) {
+        $lines = Stock::query()
+            ->where('current_stock', '>', 0)
+            ->get(['product_id', 'current_stock'])
+            ->map(fn ($stock) => max(0, Quantity::normalize((float) $stock->current_stock - Quantity::normalize($placed[$stock->product_id] ?? 0))))
+            ->filter(fn ($units) => $units > 0);
+
+        if ($lines->isNotEmpty()) {
+            $oldest = StockLot::query()
+                ->where('quantity_remaining', '>', 0)
+                ->min('received_at');
+
             $items[] = [
-                'type' => 'dispatch',
-                'title' => $transfer->reference ?? "Transfer #{$transfer->id}",
-                'subtitle' => $transfer->destinationBranch?->name ?? 'Destination',
-                'date' => optional($transfer->delivery_time)->toDateString(),
-                'days' => (int) $transfer->delivery_time->startOfDay()->diffInDays($today),
-                'href' => '/stock-transfers',
+                'type' => 'unplaced',
+                'title' => $lines->sum().' units not in a bin',
+                'subtitle' => $lines->count().' product'.($lines->count() === 1 ? '' : 's').' awaiting putaway',
+                'date' => null,
+                'days' => self::agingDays($oldest),
+                'href' => '/warehousing?tab=locations',
             ];
-        }
-
-        if ($branch->hasWarehouseFeature('bins')) {
-            $placed = StockLocationAllocation::query()
-                ->where('branch_id', $branch->id)
-                ->selectRaw('product_id, SUM(quantity) AS units')
-                ->groupBy('product_id')
-                ->pluck('units', 'product_id');
-
-            $lines = $branch->stocks()
-                ->where('current_stock', '>', 0)
-                ->get(['product_id', 'current_stock'])
-                ->map(fn ($stock) => max(0, Quantity::normalize((float) $stock->current_stock - Quantity::normalize($placed[$stock->product_id] ?? 0))))
-                ->filter(fn ($units) => $units > 0);
-
-            if ($lines->isNotEmpty()) {
-                $oldest = StockLot::query()
-                    ->where('branch_id', $branch->id)
-                    ->where('quantity_remaining', '>', 0)
-                    ->min('received_at');
-
-                $items[] = [
-                    'type' => 'unplaced',
-                    'title' => $lines->sum().' units not in a bin',
-                    'subtitle' => $lines->count().' product'.($lines->count() === 1 ? '' : 's').' awaiting putaway',
-                    'date' => null,
-                    'days' => self::agingDays($oldest),
-                    'href' => '/warehousing?tab=locations&branch='.$branch->id,
-                ];
-            }
         }
 
         return $items;
@@ -1870,15 +1026,15 @@ class WarehouseController extends Controller
      * @param  array<int, array<string, mixed>>  $tabs
      * @return array<string, mixed>
      */
-    protected function overviewData(Branch $branch, Carbon $today, array $tabs): array
+    protected function overviewData(Carbon $today, array $tabs): array
     {
         return [
-            'flow' => $this->overviewFlow($branch),
-            'categories' => $this->overviewCategoryValue($branch),
-            'spend' => $this->overviewSpend($branch),
-            'upcoming' => $this->overviewUpcoming($branch, $today),
-            'today' => $this->overviewToday($branch, $tabs),
-            'recent' => $this->overviewRecent($branch),
+            'flow' => $this->overviewFlow(),
+            'categories' => $this->overviewCategoryValue(),
+            'spend' => $this->overviewSpend(),
+            'upcoming' => $this->overviewUpcoming($today),
+            'today' => $this->overviewToday($tabs),
+            'recent' => $this->overviewRecent(),
         ];
     }
 
@@ -1888,12 +1044,11 @@ class WarehouseController extends Controller
      *
      * @return array<int, array<string, mixed>>
      */
-    protected function overviewFlow(Branch $branch): array
+    protected function overviewFlow(): array
     {
         $start = now()->subDays(13)->startOfDay();
 
         $sums = StockAdjustment::query()
-            ->where('branch_id', $branch->id)
             ->where('created_at', '>=', $start)
             ->get(['old_stock', 'new_stock', 'created_at'])
             ->groupBy(fn (StockAdjustment $entry) => $entry->created_at?->toDateString() ?? '')
@@ -1937,10 +1092,9 @@ class WarehouseController extends Controller
      *
      * @return array<int, array<string, mixed>>
      */
-    protected function overviewCategoryValue(Branch $branch): array
+    protected function overviewCategoryValue(): array
     {
         return Stock::query()
-            ->where('stocks.branch_id', $branch->id)
             ->where('stocks.current_stock', '>', 0)
             ->join('products', 'products.id', '=', 'stocks.product_id')
             ->leftJoin('categories', 'categories.id', '=', 'products.category_id')
@@ -1959,17 +1113,16 @@ class WarehouseController extends Controller
     }
 
     /**
-     * Delivery spend per day for the last 30 days: purchase-order delivery
-     * costs plus external carrier costs on dispatched transfers.
+     * Delivery spend per day for the last 30 days from the purchase-order
+     * delivery costs.
      *
      * @return array{series: array<int, array<string, mixed>>, total: float}
      */
-    protected function overviewSpend(Branch $branch): array
+    protected function overviewSpend(): array
     {
         $start = now()->subDays(29)->startOfDay();
 
         $poByDay = PurchaseOrder::query()
-            ->where('branch_id', $branch->id)
             ->where('status', 'received')
             ->where('received_at', '>=', $start)
             ->whereNotNull('delivery_cost')
@@ -1978,26 +1131,12 @@ class WarehouseController extends Controller
             ->groupBy(fn (PurchaseOrder $order) => $order->received_at->toDateString())
             ->map(fn ($rows) => (float) $rows->sum('delivery_cost'));
 
-        $carrierByDay = StockTransfer::query()
-            ->where('source_branch_id', $branch->id)
-            ->where('delivery_type', 'external')
-            ->whereIn('status', ['sent', 'received'])
-            ->whereNotNull('delivery_cost')
-            ->whereRaw('COALESCE(delivery_time, transfer_date) >= ?', [$start->toDateString()])
-            ->get(['delivery_time', 'transfer_date', 'delivery_cost'])
-            ->groupBy(fn (StockTransfer $transfer) => ($transfer->delivery_time ?? $transfer->transfer_date)?->toDateString() ?? '')
-            ->map(fn ($rows) => (float) $rows->sum('delivery_cost'));
-
         $series = [];
         $total = 0.0;
 
         for ($offset = 29; $offset >= 0; $offset--) {
             $date = now()->subDays($offset)->startOfDay();
-            $value = round(
-                (float) $poByDay->get($date->toDateString(), 0)
-                + (float) $carrierByDay->get($date->toDateString(), 0),
-                2,
-            );
+            $value = round((float) $poByDay->get($date->toDateString(), 0), 2);
 
             $total += $value;
 
@@ -2016,10 +1155,9 @@ class WarehouseController extends Controller
      *
      * @return array<int, array<string, mixed>>
      */
-    protected function overviewUpcoming(Branch $branch, Carbon $today): array
+    protected function overviewUpcoming(Carbon $today): array
     {
         return PurchaseOrder::query()
-            ->where('branch_id', $branch->id)
             ->whereIn('status', ['draft', 'ordered', 'partial'])
             ->whereNotNull('expected_delivery_date')
             ->whereBetween('expected_delivery_date', [
@@ -2042,28 +1180,20 @@ class WarehouseController extends Controller
     }
 
     /**
-     * Today's control room for branches that run docks, bins or tasks.
-     * Returns null when none of those workflows is enabled, and the overview
-     * falls back to the upcoming-deliveries column.
+     * Today's control room for docks, bins and tasks.
      *
      * @param  array<int, array<string, mixed>>  $tabs
      * @return array<string, mixed>|null
      */
-    protected function overviewToday(Branch $branch, array $tabs): ?array
+    protected function overviewToday(array $tabs): ?array
     {
         $dockEnabled = (bool) (collect($tabs)->firstWhere('id', 'docks')['enabled'] ?? false);
         $taskEnabled = (bool) (collect($tabs)->firstWhere('id', 'tasks')['enabled'] ?? false);
-        $binsEnabled = $branch->hasWarehouseFeature('bins');
-
-        if (! $dockEnabled && ! $taskEnabled && ! $binsEnabled) {
-            return null;
-        }
 
         $docks = [];
 
         if ($dockEnabled) {
             $docks = DockBooking::query()
-                ->where('branch_id', $branch->id)
                 ->whereBetween('starts_at', [now()->startOfDay(), now()->endOfDay()])
                 ->where('status', '!=', DockBooking::STATUS_CANCELLED)
                 ->with($this->dockBookingRelations())
@@ -2083,27 +1213,20 @@ class WarehouseController extends Controller
 
         $tasks = $taskEnabled
             ? WarehouseTask::query()
-                ->where('branch_id', $branch->id)
                 ->whereIn('status', WarehouseTask::LIVE_STATUSES)
                 ->count()
             : 0;
 
-        $putaway = 0;
+        $allocated = StockLocationAllocation::query()
+            ->selectRaw('product_id, SUM(quantity) AS qty')
+            ->groupBy('product_id')
+            ->pluck('qty', 'product_id');
 
-        if ($binsEnabled) {
-            $allocated = StockLocationAllocation::query()
-                ->where('branch_id', $branch->id)
-                ->selectRaw('product_id, SUM(quantity) AS qty')
-                ->groupBy('product_id')
-                ->pluck('qty', 'product_id');
-
-            $putaway = Stock::query()
-                ->where('branch_id', $branch->id)
-                ->where('current_stock', '>', 0)
-                ->get(['product_id', 'current_stock'])
-                ->filter(fn (Stock $stock) => (float) ($allocated[$stock->product_id] ?? 0) < (float) $stock->current_stock)
-                ->count();
-        }
+        $putaway = Stock::query()
+            ->where('current_stock', '>', 0)
+            ->get(['product_id', 'current_stock'])
+            ->filter(fn (Stock $stock) => (float) ($allocated[$stock->product_id] ?? 0) < (float) $stock->current_stock)
+            ->count();
 
         return [
             'docks' => $docks,
@@ -2117,10 +1240,9 @@ class WarehouseController extends Controller
      *
      * @return array<int, array<string, mixed>>
      */
-    protected function overviewRecent(Branch $branch): array
+    protected function overviewRecent(): array
     {
         return StockAdjustment::query()
-            ->where('branch_id', $branch->id)
             ->whereColumn('old_stock', '!=', 'new_stock')
             ->with('product:id,name')
             ->latest('id')
@@ -2154,33 +1276,27 @@ class WarehouseController extends Controller
             return $booking->schedule->supplier?->name ?? 'Scheduled delivery';
         }
 
-        if ($booking->stockTransfer) {
-            return $booking->stockTransfer->reference ?? 'Transfer';
-        }
-
         return $booking->vehicle?->plate_number ?? 'Unassigned';
     }
 
     /**
-     * The branch's live stock rows, with binned vs unassigned placement and
-     * the board-level totals used by the Stock tab.
+     * The live stock rows, with binned vs unassigned placement and the
+     * board-level totals used by the Stock tab.
      *
-     * @return array{0: \Illuminate\Pagination\LengthAwarePaginator, 1: array<string, int|float>}
+     * @return array{0: LengthAwarePaginator, 1: array<string, int|float>}
      */
-    protected function stockBoard(Branch $branch, Request $request): array
+    protected function stockBoard(Request $request): array
     {
         $search = trim((string) $request->input('search', ''));
         $filter = (string) $request->input('stock_filter', 'all');
 
         $binned = StockLocationAllocation::query()
             ->join('warehouse_locations', 'warehouse_locations.id', '=', 'stock_location_allocations.warehouse_location_id')
-            ->where('warehouse_locations.branch_id', $branch->id)
             ->groupBy('stock_location_allocations.product_id')
             ->selectRaw('stock_location_allocations.product_id, SUM(stock_location_allocations.quantity) AS qty')
             ->pluck('qty', 'product_id');
 
         $stocks = Stock::query()
-            ->where('branch_id', $branch->id)
             ->with(['product:id,name,sku,retail_price'])
             ->when($search !== '', fn ($query) => $query->whereHas('product', fn ($product) => $product
                 ->where(fn ($text) => $text
@@ -2216,7 +1332,6 @@ class WarehouseController extends Controller
             });
 
         $totals = Stock::query()
-            ->where('branch_id', $branch->id)
             ->join('products', 'products.id', '=', 'stocks.product_id')
             ->selectRaw('COUNT(*) AS lines, COALESCE(SUM(stocks.current_stock), 0) AS units, COALESCE(SUM(stocks.current_stock * products.retail_price), 0) AS value')
             ->first();
@@ -2247,12 +1362,12 @@ class WarehouseController extends Controller
     }
 
     /**
-     * The branch stock ledger: every movement that touched stocks.current_stock,
+     * The stock ledger: every movement that touched stocks.current_stock,
      * plus in-store bin placements (relocations keep old and new stock equal).
      *
-     * @return \Illuminate\Pagination\LengthAwarePaginator
+     * @return LengthAwarePaginator
      */
-    protected function stockHistory(Branch $branch, Request $request)
+    protected function stockHistory(Request $request)
     {
         $search = trim((string) $request->input('search', ''));
         $movement = (string) $request->input('movement', '');
@@ -2264,7 +1379,6 @@ class WarehouseController extends Controller
         $dateTo = preg_match($datePattern, $dateTo) ? $dateTo : null;
 
         return StockAdjustment::query()
-            ->where('branch_id', $branch->id)
             ->with([
                 'product:id,name,sku',
                 'user:id,name',
@@ -2302,11 +1416,10 @@ class WarehouseController extends Controller
             });
     }
 
-    protected function aging(Branch $branch, Request $request): array
+    protected function aging(Request $request): array
     {
         $lots = StockLot::query()
             ->join('products', 'products.id', '=', 'stock_lots.product_id')
-            ->where('stock_lots.branch_id', $branch->id)
             ->where('stock_lots.quantity_remaining', '>', 0)
             ->select(
                 'stock_lots.product_id',
@@ -2386,21 +1499,19 @@ class WarehouseController extends Controller
     }
 
     /**
-     * The zone → rack → bin map for the branch: each bin's used units, every
+     * The zone → rack → bin map: each bin's used units, every
      * stock line's unassigned remainder and the flat bin list for putaway.
      *
      * @return array<string, mixed>
      */
-    protected function locations(Branch $branch): array
+    protected function locations(): array
     {
         $nodes = WarehouseLocation::query()
-            ->where('branch_id', $branch->id)
             ->orderBy('sort_order')
             ->orderBy('code')
             ->get();
 
         $usage = StockLocationAllocation::query()
-            ->where('branch_id', $branch->id)
             ->selectRaw('warehouse_location_id, SUM(quantity) AS units, COUNT(*) AS lines')
             ->groupBy('warehouse_location_id')
             ->get()
@@ -2410,7 +1521,6 @@ class WarehouseController extends Controller
         $byParent = $nodes->groupBy(fn (WarehouseLocation $node) => $node->parent_id ?? 0);
 
         $allocationRows = StockLocationAllocation::query()
-            ->where('branch_id', $branch->id)
             ->with('product:id,name,sku')
             ->orderBy('id')
             ->get()
@@ -2430,7 +1540,6 @@ class WarehouseController extends Controller
 
         $quarantineUnits = CustomerReturnItem::query()
             ->join('customer_returns', 'customer_returns.id', '=', 'customer_return_items.customer_return_id')
-            ->where('customer_returns.branch_id', $branch->id)
             ->where('customer_returns.status', CustomerReturn::STATUS_ACTIVE)
             ->where('customer_return_items.disposition', CustomerReturn::DISPOSITION_DAMAGED)
             ->whereNotNull('customer_return_items.warehouse_location_id')
@@ -2529,20 +1638,18 @@ class WarehouseController extends Controller
             ->values();
 
         $placedByProduct = StockLocationAllocation::query()
-            ->where('branch_id', $branch->id)
             ->selectRaw('product_id, SUM(quantity) AS units')
             ->groupBy('product_id')
             ->get()
             ->keyBy('product_id');
 
         $oldestLotByProduct = StockLot::query()
-            ->where('branch_id', $branch->id)
             ->where('quantity_remaining', '>', 0)
             ->selectRaw('product_id, MIN(received_at) AS oldest_received_at')
             ->groupBy('product_id')
             ->pluck('oldest_received_at', 'product_id');
 
-        $stockLines = $branch->stocks()
+        $stockLines = Stock::query()
             ->with('product:id,name,sku,retail_price')
             ->where('current_stock', '>', 0)
             ->orderByDesc('current_stock')
@@ -2592,10 +1699,9 @@ class WarehouseController extends Controller
      *
      * @return array{0: array<int, array<string, mixed>>, 1: array<string, mixed>, 2: array<string, mixed>}
      */
-    protected function countBoard(Branch $branch, string $sub = 'live'): array
+    protected function countBoard(string $sub = 'live'): array
     {
         $sessions = StockCountSession::query()
-            ->where('branch_id', $branch->id)
             ->when(
                 $sub === 'history',
                 fn ($query) => $query
@@ -2625,7 +1731,7 @@ class WarehouseController extends Controller
                 'scope_label' => match ($session->scope) {
                     StockCountSession::SCOPE_ZONE => 'Zone '.($session->location?->path() ?? '—'),
                     StockCountSession::SCOPE_BIN => 'Bin '.($session->location?->path() ?? '—'),
-                    default => 'Whole branch',
+                    default => 'Whole store',
                 },
                 'status' => $session->status,
                 'lines' => (int) $session->lines_count,
@@ -2638,7 +1744,6 @@ class WarehouseController extends Controller
             ->values();
 
         $nodes = WarehouseLocation::query()
-            ->where('branch_id', $branch->id)
             ->where('is_active', true)
             ->orderBy('sort_order')
             ->orderBy('code')
@@ -2676,10 +1781,9 @@ class WarehouseController extends Controller
                 ->values(),
         ];
 
-        // The summary describes the branch, not the visible sub-tab: open
+        // The summary describes the store, not the visible sub-tab: open
         // work matters while browsing history too.
         $openSessions = StockCountSession::query()
-            ->where('branch_id', $branch->id)
             ->where('status', StockCountSession::STATUS_OPEN)
             ->withCount([
                 'lines',
@@ -2694,14 +1798,12 @@ class WarehouseController extends Controller
                 (int) $session->lines_count - (int) $session->counted_lines,
             )),
             'closed' => StockCountSession::query()
-                ->where('branch_id', $branch->id)
                 ->whereIn('status', [
                     StockCountSession::STATUS_POSTED,
                     StockCountSession::STATUS_CANCELLED,
                 ])
                 ->count(),
             'last_posted' => StockCountSession::query()
-                ->where('branch_id', $branch->id)
                 ->where('status', StockCountSession::STATUS_POSTED)
                 ->max('posted_at'),
         ];
@@ -2715,19 +1817,17 @@ class WarehouseController extends Controller
      *
      * @return array{0: Collection, 1: Collection, 2: array<string, int>}
      */
-    protected function dockBoard(Branch $branch, string $date): array
+    protected function dockBoard(string $date): array
     {
         $start = Carbon::parse($date)->startOfDay();
         $end = (clone $start)->endOfDay();
 
         $docks = WarehouseDock::query()
-            ->where('branch_id', $branch->id)
             ->orderBy('sort_order')
             ->orderBy('name')
             ->get();
 
         $bookings = DockBooking::query()
-            ->where('branch_id', $branch->id)
             ->whereBetween('starts_at', [$start, $end])
             ->with($this->dockBookingRelations())
             ->orderBy('starts_at')
@@ -2777,8 +1877,6 @@ class WarehouseController extends Controller
             'schedule.supplier:id,name',
             'purchaseOrder:id,po_number,supplier_id,expected_delivery_date',
             'purchaseOrder.supplier:id,name',
-            'stockTransfer:id,reference,source_branch_id,destination_branch_id',
-            'stockTransfer.destinationBranch:id,name',
         ];
     }
 
@@ -2825,13 +1923,6 @@ class WarehouseController extends Controller
             );
         }
 
-        if ($booking->stockTransfer) {
-            $reference = $booking->stockTransfer->reference ?? 'Load';
-            $destination = $booking->stockTransfer->destinationBranch?->name;
-
-            return $destination ? "{$reference} · to {$destination}" : (string) $reference;
-        }
-
         return null;
     }
 
@@ -2841,10 +1932,9 @@ class WarehouseController extends Controller
      *
      * @return array<string, mixed>
      */
-    protected function dockHistory(Branch $branch): array
+    protected function dockHistory(): array
     {
         $base = DockBooking::query()
-            ->where('branch_id', $branch->id)
             ->whereIn('status', DockBooking::CLOSED_STATUSES);
 
         $counts = [
@@ -2869,15 +1959,14 @@ class WarehouseController extends Controller
     }
 
     /**
-     * Work a booking can attach to: inbound supplier deliveries and outbound
-     * dispatch loads raised at this branch. Capped so the picker stays light.
+     * Work a booking can attach to: inbound supplier deliveries and purchase
+     * orders. Capped so the picker stays light.
      *
      * @return array<string, Collection>
      */
-    protected function dockAttachOptions(Branch $branch): array
+    protected function dockAttachOptions(): array
     {
         $schedules = SupplierDeliverySchedule::query()
-            ->where('branch_id', $branch->id)
             ->where('is_active', true)
             ->with('supplier:id,name')
             ->orderBy('next_expected_date')
@@ -2891,7 +1980,6 @@ class WarehouseController extends Controller
             ]);
 
         $orders = PurchaseOrder::query()
-            ->where('branch_id', $branch->id)
             ->whereIn('status', [
                 PurchaseOrder::STATUS_DRAFT,
                 PurchaseOrder::STATUS_ORDERED,
@@ -2909,38 +1997,22 @@ class WarehouseController extends Controller
                 'direction' => DockBooking::DIRECTION_INBOUND,
             ]);
 
-        $loads = StockTransfer::query()
-            ->where('source_branch_id', $branch->id)
-            ->whereIn('status', ['accepted', 'sent'])
-            ->with('destinationBranch:id,name')
-            ->orderByRaw('COALESCE(delivery_time, transfer_date) ASC')
-            ->limit(20)
-            ->get()
-            ->map(fn (StockTransfer $transfer) => [
-                'value' => "stock_transfer:{$transfer->id}",
-                'label' => ($transfer->reference ?? 'Load')
-                    .($transfer->destinationBranch ? ' · to '.$transfer->destinationBranch->name : '')
-                    .($transfer->delivery_time ? ' · '.$transfer->delivery_time->format('j M H:i') : ''),
-                'direction' => DockBooking::DIRECTION_OUTBOUND,
-            ]);
-
         return [
             'deliveries' => $schedules->concat($orders)->values(),
-            'loads' => $loads->values(),
+            'loads' => collect(),
         ];
     }
 
     /**
-     * Live tasks for the board: the user's own queue, or the whole branch for
-     * people allowed to see everyone's work,
+     * Live tasks for the board: the user's own queue, or everyone's work for
+     * people allowed to see it,
      * most urgent first (overdue, then urgent, then nearest due).
      *
      * @return Collection<int, array<string, mixed>>
      */
-    protected function taskBoard(Branch $branch, string $sub, User $user, $today): Collection
+    protected function taskBoard(string $sub, User $user, $today): Collection
     {
         $query = WarehouseTask::query()
-            ->where('branch_id', $branch->id)
             ->whereIn('status', WarehouseTask::LIVE_STATUSES)
             ->with($this->taskRelations());
 
@@ -2962,10 +2034,9 @@ class WarehouseController extends Controller
     /**
      * @return array{mine: int, overdue: int, unassigned: int, done_week: int}
      */
-    protected function taskStats(Branch $branch, int $userId, $today): array
+    protected function taskStats(int $userId, $today): array
     {
         $live = WarehouseTask::query()
-            ->where('branch_id', $branch->id)
             ->whereIn('status', WarehouseTask::LIVE_STATUSES);
 
         return [
@@ -2974,7 +2045,6 @@ class WarehouseController extends Controller
             'overdue' => (clone $live)->whereNotNull('due_at')->whereDate('due_at', '<', $today)->count(),
             'unassigned' => (clone $live)->whereNull('assigned_to_id')->count(),
             'done_week' => WarehouseTask::query()
-                ->where('branch_id', $branch->id)
                 ->where('status', WarehouseTask::STATUS_DONE)
                 ->where('completed_at', '>=', now()->subDays(7))
                 ->count(),
@@ -2986,10 +2056,9 @@ class WarehouseController extends Controller
      *
      * @return array<string, mixed>
      */
-    protected function taskDone(Branch $branch): array
+    protected function taskDone(): array
     {
         $base = WarehouseTask::query()
-            ->where('branch_id', $branch->id)
             ->whereIn('status', WarehouseTask::CLOSED_STATUSES);
 
         $counts = [
@@ -3065,16 +2134,7 @@ class WarehouseController extends Controller
         if ($source instanceof PurchaseOrder && $user->can('access-purchase-orders')) {
             return [
                 'label' => $source->po_number,
-                'open_url' => "/warehousing?branch={$task->branch_id}&tab=inbound&sub=po",
-            ];
-        }
-
-        if ($source instanceof StockTransfer && $user->can('access-stock-transfers')) {
-            return [
-                'label' => (string) ($source->reference ?? 'Transfer'),
-                'open_url' => $task->type === WarehouseTask::TYPE_PUTAWAY
-                    ? "/warehousing?branch={$task->branch_id}&tab=inbound&sub=transfers"
-                    : "/warehousing?branch={$task->branch_id}&tab=dispatch&sub=center",
+                'open_url' => '/warehousing?tab=inbound&sub=po',
             ];
         }
 
@@ -3085,16 +2145,22 @@ class WarehouseController extends Controller
             ];
         }
 
+        if ($source instanceof Delivery) {
+            return [
+                'label' => $source->delivery_number,
+                'open_url' => '/deliveries',
+            ];
+        }
+
         return null;
     }
 
     /**
      * @return Collection<int, array{id: int, name: string}>
      */
-    protected function taskAssignees(Branch $branch): Collection
+    protected function taskAssignees(): Collection
     {
         return User::query()
-            ->where('branch_id', $branch->id)
             ->where('is_active', true)
             ->orderBy('name')
             ->get(['id', 'name'])
@@ -3109,12 +2175,11 @@ class WarehouseController extends Controller
      * @param  Collection<int, array{id: int, name: string}>  $assignees
      * @return Collection<int, array{id: int, name: string, open: int, overdue: int, done_week: int}>
      */
-    protected function taskTeamLoad(Branch $branch, Collection $assignees, $today): Collection
+    protected function taskTeamLoad(Collection $assignees, $today): Collection
     {
         $key = fn ($row) => (string) $row->assigned_to_id;
 
         $live = WarehouseTask::query()
-            ->where('branch_id', $branch->id)
             ->whereIn('status', WarehouseTask::LIVE_STATUSES)
             ->selectRaw('assigned_to_id, COUNT(*) AS open_total')
             ->selectRaw(
@@ -3126,7 +2191,6 @@ class WarehouseController extends Controller
             ->keyBy($key);
 
         $doneWeek = WarehouseTask::query()
-            ->where('branch_id', $branch->id)
             ->where('status', WarehouseTask::STATUS_DONE)
             ->where('completed_at', '>=', now()->subDays(7))
             ->selectRaw('assigned_to_id, COUNT(*) AS done_total')
@@ -3160,10 +2224,9 @@ class WarehouseController extends Controller
      *
      * @return array<string, Collection>
      */
-    protected function taskOptions(Branch $branch): array
+    protected function taskOptions(): array
     {
         $putawayOrders = PurchaseOrder::query()
-            ->where('branch_id', $branch->id)
             ->whereIn('status', [PurchaseOrder::STATUS_PARTIAL, PurchaseOrder::STATUS_RECEIVED])
             ->with('supplier:id,name')
             ->orderByRaw('COALESCE(expected_delivery_date, order_date) DESC')
@@ -3174,19 +2237,7 @@ class WarehouseController extends Controller
                 'label' => $order->po_number.($order->supplier ? ' · '.$order->supplier->name : ''),
             ]);
 
-        $putawayTransfers = StockTransfer::query()
-            ->where('destination_branch_id', $branch->id)
-            ->where('status', 'received')
-            ->orderByDesc('id')
-            ->limit(20)
-            ->get()
-            ->map(fn (StockTransfer $transfer) => [
-                'value' => $transfer->id,
-                'label' => (string) ($transfer->reference ?? 'Transfer'),
-            ]);
-
         $counts = StockCountSession::query()
-            ->where('branch_id', $branch->id)
             ->where('status', StockCountSession::STATUS_OPEN)
             ->orderByDesc('id')
             ->limit(20)
@@ -3196,23 +2247,21 @@ class WarehouseController extends Controller
                 'label' => ($session->reference ?? 'Count').' · '.ucfirst((string) $session->scope).' count',
             ]);
 
-        $loads = StockTransfer::query()
-            ->where('source_branch_id', $branch->id)
-            ->whereIn('status', ['accepted', 'sent'])
-            ->with('destinationBranch:id,name')
-            ->orderByRaw('COALESCE(delivery_time, transfer_date) ASC')
+        $deliveryLoads = Delivery::query()
+            ->whereIn('status', [Delivery::STATUS_PENDING, Delivery::STATUS_PICKED, Delivery::STATUS_PACKED])
+            ->with('customer:id,name')
+            ->orderBy('id')
             ->limit(20)
             ->get()
-            ->map(fn (StockTransfer $transfer) => [
-                'value' => $transfer->id,
-                'label' => ($transfer->reference ?? 'Load')
-                    .($transfer->destinationBranch ? ' · to '.$transfer->destinationBranch->name : ''),
+            ->map(fn (Delivery $delivery) => [
+                'value' => $delivery->id,
+                'label' => $delivery->delivery_number.($delivery->customer ? ' · '.$delivery->customer->name : ''),
             ]);
 
         return [
-            'putaway' => $putawayOrders->concat($putawayTransfers)->values(),
+            'putaway' => $putawayOrders->values(),
             'count' => $counts->values(),
-            'dispatch' => $loads->values(),
+            'dispatch' => $deliveryLoads->values(),
         ];
     }
 
@@ -3222,7 +2271,7 @@ class WarehouseController extends Controller
      *
      * @return array<string, mixed>|null
      */
-    protected function countDetail(Branch $branch, Request $request): ?array
+    protected function countDetail(Request $request): ?array
     {
         $sessionId = (int) $request->input('count');
 
@@ -3231,7 +2280,6 @@ class WarehouseController extends Controller
         }
 
         $session = StockCountSession::query()
-            ->where('branch_id', $branch->id)
             ->with(['location', 'createdBy:id,name', 'postedBy:id,name'])
             ->find($sessionId);
 
@@ -3254,12 +2302,10 @@ class WarehouseController extends Controller
             $locationIds = $lines->pluck('warehouse_location_id')->filter()->unique()->values();
 
             $stockNow = Stock::withoutGlobalScopes()
-                ->where('branch_id', $branch->id)
                 ->whereIn('product_id', $productIds)
                 ->pluck('current_stock', 'product_id');
 
             $allocationNow = StockLocationAllocation::query()
-                ->where('branch_id', $branch->id)
                 ->whereIn('warehouse_location_id', $locationIds)
                 ->whereIn('product_id', $productIds)
                 ->get()
@@ -3278,7 +2324,7 @@ class WarehouseController extends Controller
 
                 return [
                     'id' => $line->id,
-                    'location' => $line->location?->path() ?? 'Whole branch',
+                    'location' => $line->location?->path() ?? 'Whole store',
                     'product' => $line->product?->name ?? 'Unknown product',
                     'sku' => $line->product?->sku,
                     'counted_qty' => $line->counted_qty,
@@ -3313,7 +2359,7 @@ class WarehouseController extends Controller
             'scope_label' => match ($session->scope) {
                 StockCountSession::SCOPE_ZONE => 'Zone '.($session->location?->path() ?? '—'),
                 StockCountSession::SCOPE_BIN => 'Bin '.($session->location?->path() ?? '—'),
-                default => 'Whole branch',
+                default => 'Whole store',
             },
             'status' => $session->status,
             'notes' => $session->notes,
@@ -3405,134 +2451,6 @@ class WarehouseController extends Controller
             'receipts' => $receipts,
             'received_at' => optional($order->received_at)->toDateTimeString(),
             'notes' => $order->notes,
-        ];
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    protected function inboundTransferRow(StockTransfer $transfer, $today): array
-    {
-        $scheduled = $transfer->delivery_time ?? $transfer->transfer_date;
-        $overdue = $transfer->status === 'sent' && $scheduled && $scheduled->lt($today);
-
-        $bucket = match ($transfer->status) {
-            'accepted' => 'expected',
-            'sent' => 'inbound',
-            'received' => 'received',
-            default => 'denied',
-        };
-
-        $items = $transfer->items->map(fn ($item) => [
-            'id' => $item->id,
-            'product' => $item->product?->name ?? 'Product',
-            'sku' => $item->product?->sku,
-            'quantity' => Quantity::normalize($item->quantity),
-        ])->values();
-
-        return [
-            'id' => $transfer->id,
-            'reference' => $transfer->reference ?? "Transfer #{$transfer->id}",
-            'status' => $transfer->status,
-            'bucket' => $bucket,
-            'source' => $transfer->sourceBranch?->name ?? 'Source branch',
-            'source_code' => $transfer->sourceBranch?->code,
-            'scheduled' => optional($scheduled)->toDateString(),
-            'overdue' => $overdue,
-            'days' => $overdue ? (int) $scheduled->copy()->startOfDay()->diffInDays($today) : 0,
-            'transfer_date' => optional($transfer->transfer_date)->toDateString(),
-            'approved_at' => optional($transfer->approved_at)->toDateTimeString(),
-            'received_at' => optional($transfer->received_at)->toDateTimeString(),
-            'received_by' => $transfer->receivedBy?->name,
-            'items_count' => (int) ($transfer->items_count ?? $items->count()),
-            'units' => Quantity::normalize($items->sum('quantity')),
-            'delivery_type' => $transfer->delivery_type,
-            'vehicle' => $transfer->vehicle
-                ? trim($transfer->vehicle->name.' ('.$transfer->vehicle->plate_number.')')
-                : null,
-            'driver' => $transfer->driver?->name ?? $transfer->assignedToUser?->name,
-            'carrier' => $transfer->carrier_name,
-            'tracking' => $transfer->tracking_reference,
-            'items' => $items,
-            'notes' => $transfer->notes,
-        ];
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    protected function dispatchRow(StockTransfer $transfer, $today, array $fuel = []): array
-    {
-        $scheduled = $transfer->delivery_time;
-        $overdue = $scheduled && $scheduled->lt($today);
-        $date = ($scheduled ?? $transfer->transfer_date)?->toDateString();
-
-        $fuelKey = $transfer->vehicle_id && $date ? $transfer->vehicle_id.'|'.$date : null;
-        $fuelCost = $fuelKey && array_key_exists($fuelKey, $fuel) ? $fuel[$fuelKey] : null;
-
-        $external = $transfer->delivery_type === 'external';
-
-        return [
-            'id' => $transfer->id,
-            'reference' => $transfer->reference ?? "Transfer #{$transfer->id}",
-            'status' => $transfer->status,
-            'bucket' => match ($transfer->status) {
-                'draft', 'initiated' => 'waiting',
-                'accepted' => 'ready',
-                'sent' => 'road',
-                'received' => 'delivered',
-                default => 'closed',
-            },
-            'approved_status' => $transfer->approved_status,
-            'items_count' => (int) ($transfer->items_count ?? 0),
-            'destination' => $transfer->destinationBranch?->name ?? 'Destination',
-            'carrier' => $transfer->carrier_name,
-            'tracking' => $transfer->tracking_reference,
-            'scheduled' => optional($scheduled)->toDateString(),
-            'overdue' => $overdue,
-            'days' => $overdue ? (int) $scheduled->startOfDay()->diffInDays($today) : 0,
-            'delivery_type' => $transfer->delivery_type,
-            'vehicle' => $transfer->vehicle
-                ? trim($transfer->vehicle->name.' ('.$transfer->vehicle->plate_number.')')
-                : null,
-            'driver' => $transfer->driver?->name ?? $transfer->assignedToUser?->name,
-            'cost' => $external
-                ? ($transfer->delivery_cost === null ? null : round((float) $transfer->delivery_cost, 2))
-                : $fuelCost,
-            'cost_source' => $external ? 'carrier' : ($fuelCost !== null ? 'fuel' : null),
-            'cost_paid' => (bool) $transfer->delivery_cost_paid,
-            'cost_timing' => $transfer->delivery_payment_timing,
-            'cost_timing_label' => StockTransfer::timingLabel($transfer->delivery_payment_timing),
-            'cost_date' => $date,
-            'created_at' => optional($transfer->created_at)->toDateTimeString(),
-            'approved_at' => optional($transfer->approved_at)->toDateTimeString(),
-            'received_at' => optional($transfer->received_at)->toDateTimeString(),
-            'items' => $transfer->items->map(fn ($item) => [
-                'id' => $item->id,
-                'product' => $item->product?->name ?? 'Product',
-                'sku' => $item->product?->sku,
-                'quantity' => Quantity::normalize($item->quantity),
-            ])->values(),
-            'picked_at' => optional($transfer->picked_at)->toDateTimeString(),
-            'picked_by' => $transfer->pickedBy?->name,
-            'packed_at' => optional($transfer->packed_at)->toDateTimeString(),
-            'packed_by' => $transfer->packedBy?->name,
-            'pick_lines' => $transfer->pickLines->map(fn ($line) => [
-                'id' => $line->id,
-                'product' => $line->product?->name ?? 'Product',
-                'sku' => $line->product?->sku,
-                'location' => $line->location_label,
-                'quantity' => Quantity::normalize($line->quantity),
-                'picked_quantity' => $line->picked_quantity === null ? null : Quantity::normalize($line->picked_quantity),
-            ])->values(),
-            'pack' => $transfer->packed_at
-                ? [
-                    'boxes' => (int) $transfer->pack_boxes,
-                    'sealed' => (bool) $transfer->pack_sealed,
-                    'notes' => $transfer->pack_notes,
-                ]
-                : null,
-            'notes' => $transfer->notes,
         ];
     }
 }

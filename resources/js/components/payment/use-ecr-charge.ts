@@ -61,7 +61,7 @@ function errorMessage(requestError: any, fallback: string): string {
 }
 
 /**
- * Charges the branch's card terminal through the local bridge. The app signs
+ * Charges the store's card terminal through the local bridge. The app signs
  * the amount; the bridge drives the PDQ and returns the approval fields the
  * payment row already stores (approval code, last four, brand).
  */
@@ -93,7 +93,7 @@ export function useEcrCharge({
             if (!data.enabled || !data.ticket || !data.charge_url) {
                 throw new Error(
                     data.error ??
-                        'The card terminal is not configured at this branch.',
+                        'The card terminal is not configured at this store.',
                 );
             }
 

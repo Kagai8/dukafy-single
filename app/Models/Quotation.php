@@ -2,12 +2,13 @@
 
 namespace App\Models;
 
-use App\Models\Scopes\BranchScope;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 
 /**
@@ -16,26 +17,24 @@ use Illuminate\Support\Facades\Auth;
  * QA-GENERATED: generated from the live schema. Re-run the generator after a migration.
  *
  * @property int $id
- * @property int $branch_id
  * @property int $user_id
  * @property int $customer_id
  * @property string $quotation_number
- * @property \Illuminate\Support\Carbon $quotation_date
- * @property \Illuminate\Support\Carbon|null $valid_until
+ * @property Carbon $quotation_date
+ * @property Carbon|null $valid_until
  * @property float $sub_total
  * @property float $tax_amount
  * @property float $discount_amount
  * @property float $total_amount
  * @property string $status
  * @property string|null $notes
- * @property \Illuminate\Support\Carbon|null $deleted_at
- * @property \Illuminate\Support\Carbon|null $created_at
- * @property \Illuminate\Support\Carbon|null $updated_at
- * @property-read \App\Models\Customer|null $customer
- * @property-read \App\Models\Invoice|null $invoice
- * @property-read \App\Models\Branch|null $branch
- * @property-read \App\Models\User|null $user
- * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\QuotationItem> $items
+ * @property Carbon|null $deleted_at
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
+ * @property-read Customer|null $customer
+ * @property-read Invoice|null $invoice
+ * @property-read User|null $user
+ * @property-read Collection<int, QuotationItem> $items
  *
  * @method static \Illuminate\Database\Eloquent\Builder<static> newModelQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static> newQuery()
@@ -56,7 +55,6 @@ class Quotation extends Model
 
     protected $fillable = [
         // Context
-        'branch_id',
         'user_id',
         'customer_id',
 
@@ -85,19 +83,11 @@ class Quotation extends Model
         'total_amount' => 'decimal:2',
     ];
 
-    /**
-     * The "Booted" method handles the Branch Scope automatically.
-     */
     protected static function booted()
     {
-        static::addGlobalScope(new BranchScope);
-
         static::creating(function ($model) {
             $user = Auth::user();
             if ($user) {
-                if (empty($model->branch_id)) {
-                    $model->branch_id = $user->branch_id;
-                }
                 if (empty($model->user_id)) {
                     $model->user_id = $user->id;
                 }
@@ -109,7 +99,7 @@ class Quotation extends Model
 
     // Note: We need to create this model next (QuotationItem)
     /**
-     * @return HasMany<\App\Models\QuotationItem, $this>
+     * @return HasMany<QuotationItem, $this>
      */
     public function items(): HasMany
     {
@@ -117,15 +107,7 @@ class Quotation extends Model
     }
 
     /**
-     * @return BelongsTo<\App\Models\Branch, $this>
-     */
-    public function branch(): BelongsTo
-    {
-        return $this->belongsTo(Branch::class);
-    }
-
-    /**
-     * @return BelongsTo<\App\Models\Customer, $this>
+     * @return BelongsTo<Customer, $this>
      */
     public function customer(): BelongsTo
     {
@@ -133,7 +115,7 @@ class Quotation extends Model
     }
 
     /**
-     * @return BelongsTo<\App\Models\User, $this>
+     * @return BelongsTo<User, $this>
      */
     public function user(): BelongsTo
     {
@@ -142,7 +124,7 @@ class Quotation extends Model
 
     // Link to the Invoice created from this Quote (if any)
     /**
-     * @return HasOne<\App\Models\Invoice, $this>
+     * @return HasOne<Invoice, $this>
      */
     public function invoice(): HasOne
     {

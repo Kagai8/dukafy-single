@@ -9,7 +9,6 @@ class SupplierBillPayment extends Model
 {
     protected $fillable = [
         'supplier_bill_id',
-        'branch_id',
         'user_id',
         'amount',
         'paid_on',

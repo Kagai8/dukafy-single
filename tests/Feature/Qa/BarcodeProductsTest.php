@@ -229,7 +229,6 @@ class BarcodeProductsTest extends QaTestCase
             'name' => 'QA Barcode Outsider',
             'email' => 'qa.barcode.outsider@example.test',
             'password' => bcrypt('secret'),
-            'branch_id' => $this->warehouse->id,
         ]);
 
         $this->actingAs($outsider)

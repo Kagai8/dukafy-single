@@ -2,9 +2,12 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\BranchPaymentSetting;
+use App\Models\DebtRepayment;
+use App\Models\Invoice;
 use App\Models\MpesaTransaction;
 use App\Models\PaymentAttempt;
+use App\Models\PaymentSetting;
+use App\Models\PosSale;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -20,7 +23,7 @@ class MpesaController extends Controller
      * Trigger the STK Push to the customer's phone.
      *
      * Works for both account types without code changes: Buy Goods (Till) and
-     * Paybill. Credentials, environment and callback all come from the branch's
+     * Paybill. Credentials, environment and callback all come from the store's
      * saved payment setting.
      */
     public function stkPush(Request $request)
@@ -52,19 +55,18 @@ class MpesaController extends Controller
             ], 422);
         }
 
-        $settings = BranchPaymentSetting::where('branch_id', $user->branch_id)
-            ->where('method', 'mpesa')
+        $settings = PaymentSetting::where('method', 'mpesa')
             ->where('is_active', true)
             ->first();
 
         if (! $settings) {
-            return response()->json(['error' => 'M-Pesa is not enabled for this branch. Configure it in Payment Settings.'], 400);
+            return response()->json(['error' => 'M-Pesa is not enabled. Configure it in Payment Settings.'], 400);
         }
 
         $creds = $settings->credentials;
 
         if (empty($creds['consumer_key']) || empty($creds['consumer_secret']) || empty($creds['passkey'])) {
-            return response()->json(['error' => 'M-Pesa credentials are incomplete for this branch.'], 400);
+            return response()->json(['error' => 'M-Pesa credentials are incomplete.'], 400);
         }
 
         if (! $settings->business_number) {
@@ -78,7 +80,7 @@ class MpesaController extends Controller
 
         if ($callbackWarning && $settings->environment !== 'sandbox') {
             return response()->json([
-                'error' => 'Safaricom cannot reach this branch\'s M-Pesa callback URL because it '.$callbackWarning.'. Set a public HTTPS Callback URL in Settings → Payments → M-Pesa.',
+                'error' => 'Safaricom cannot reach this store\'s M-Pesa callback URL because it '.$callbackWarning.'. Set a public HTTPS Callback URL in Settings → Payments → M-Pesa.',
             ], 400);
         }
 
@@ -93,8 +95,8 @@ class MpesaController extends Controller
         $amount = (int) round($amount);
         $isTill = $settings->type === 'till';
         $accountReference = $isTill
-            ? 'POS-'.$user->branch_id
-            : ($settings->account_number ?: 'POS-'.$user->branch_id);
+            ? 'POS'
+            : ($settings->account_number ?: 'POS');
 
         $payload = [
             'BusinessShortCode' => $shortcode,
@@ -111,8 +113,7 @@ class MpesaController extends Controller
         ];
 
         $attempt = PaymentAttempt::create([
-            'branch_id' => $user->branch_id,
-            'branch_payment_setting_id' => $settings->id,
+            'payment_setting_id' => $settings->id,
             'method' => 'mpesa',
             'provider' => 'mpesa',
             'amount' => $amount,
@@ -186,12 +187,12 @@ class MpesaController extends Controller
     }
 
     /**
-     * Public callback. The token in the URL identifies the branch setting, so
-     * every branch can use its own Daraja app without touching code.
+     * Public callback. The token in the URL identifies the store's payment
+     * setting, so the Daraja app can be replaced without touching code.
      *
      * Tokens are mandatory in production: without one, anyone who learns a
      * CheckoutRequestID could post a fake success. The legacy tokenless URL is
-     * honoured only while the branch runs in sandbox.
+     * honoured only while the store runs in sandbox.
      */
     public function callback(Request $request, ?string $token = null)
     {
@@ -206,7 +207,7 @@ class MpesaController extends Controller
         $checkoutId = (string) $callback['CheckoutRequestID'];
 
         $setting = $token
-            ? BranchPaymentSetting::where('webhook_token', $token)->where('method', 'mpesa')->first()
+            ? PaymentSetting::where('webhook_token', $token)->where('method', 'mpesa')->first()
             : null;
 
         if ($token && ! $setting) {
@@ -215,9 +216,7 @@ class MpesaController extends Controller
             return response()->json(['ResultCode' => 1, 'ResultDesc' => 'Unknown callback token'], 401);
         }
 
-        $attempt = PaymentAttempt::where('checkout_request_id', $checkoutId)
-            ->when($setting, fn ($q) => $q->where('branch_id', $setting->branch_id))
-            ->first();
+        $attempt = PaymentAttempt::where('checkout_request_id', $checkoutId)->first();
 
         $transaction = MpesaTransaction::where('checkout_request_id', $checkoutId)
             ->when($setting, fn ($q) => $q->where('business_shortcode', $setting->business_number))
@@ -229,8 +228,8 @@ class MpesaController extends Controller
             return response()->json(['ResultCode' => 1, 'ResultDesc' => 'Unknown transaction']);
         }
 
-        if (! $setting && $attempt?->branch_payment_setting_id) {
-            $setting = BranchPaymentSetting::find($attempt->branch_payment_setting_id);
+        if (! $setting && $attempt?->payment_setting_id) {
+            $setting = PaymentSetting::find($attempt->payment_setting_id);
         }
 
         if (! $token && $setting?->environment !== 'sandbox') {
@@ -336,10 +335,8 @@ class MpesaController extends Controller
      */
     public function checkStatus(Request $request, $checkoutRequestId)
     {
-        $shortcode = $this->branchShortcode($request->user());
+        $shortcode = $this->mpesaShortcode();
 
-        // A branch with no M-Pesa setting has no pushes to poll. Never fall back
-        // to an unscoped lookup that could expose another branch's payment.
         if (! $shortcode) {
             return response()->json(['status' => 'PENDING'], 200);
         }
@@ -353,7 +350,7 @@ class MpesaController extends Controller
         }
 
         if ($transaction->status === 'PENDING') {
-            $transaction = $this->queryDaraja($request->user(), $transaction);
+            $transaction = $this->queryDaraja($transaction);
         }
 
         return response()->json([
@@ -368,14 +365,13 @@ class MpesaController extends Controller
      * few seconds wait for the callback, then Daraja is asked at most every
      * five seconds per checkout.
      */
-    private function queryDaraja(?object $user, MpesaTransaction $transaction): MpesaTransaction
+    private function queryDaraja(MpesaTransaction $transaction): MpesaTransaction
     {
-        if (! $user?->branch_id || ! $transaction->checkout_request_id) {
+        if (! $transaction->checkout_request_id) {
             return $transaction;
         }
 
-        $settings = BranchPaymentSetting::where('branch_id', $user->branch_id)
-            ->where('method', 'mpesa')
+        $settings = PaymentSetting::where('method', 'mpesa')
             ->where('is_active', true)
             ->where('business_number', $transaction->business_shortcode)
             ->first();
@@ -471,10 +467,10 @@ class MpesaController extends Controller
         $cleanPhone = preg_replace('/[^0-9]/', '', $request->phone);
         $last9 = substr($cleanPhone, -9);
         $code = trim((string) $request->input('transaction_code', ''));
-        $shortcode = $this->branchShortcode($request->user());
+        $shortcode = $this->mpesaShortcode();
 
         if (! $shortcode) {
-            return response()->json(['error' => 'M-Pesa is not set up for this branch.'], 404);
+            return response()->json(['error' => 'M-Pesa is not set up.'], 404);
         }
 
         if ($code === '' && strlen($cleanPhone) < 9) {
@@ -519,7 +515,7 @@ class MpesaController extends Controller
     /**
      * @param  array<string, mixed>  $creds
      */
-    private function generateAccessToken(array $creds, BranchPaymentSetting $settings): ?string
+    private function generateAccessToken(array $creds, PaymentSetting $settings): ?string
     {
         try {
             $response = Http::timeout(20)
@@ -553,23 +549,19 @@ class MpesaController extends Controller
         return preg_match('/^254(7|1)\d{8}$/', $digits) ? $digits : null;
     }
 
-    private function branchShortcode(?object $user): ?string
+    private function mpesaShortcode(): ?string
     {
-        if (! $user || ! $user->branch_id) {
-            return null;
-        }
-
-        return BranchPaymentSetting::where('branch_id', $user->branch_id)
-            ->where('method', 'mpesa')
+        return PaymentSetting::where('method', 'mpesa')
+            ->where('is_active', true)
             ->value('business_number');
     }
 
     private function payableClass(?string $type): ?string
     {
         return match ($type) {
-            'invoice' => \App\Models\Invoice::class,
-            'pos_sale' => \App\Models\PosSale::class,
-            'debt' => \App\Models\DebtRepayment::class,
+            'invoice' => Invoice::class,
+            'pos_sale' => PosSale::class,
+            'debt' => DebtRepayment::class,
             default => null,
         };
     }

@@ -33,7 +33,6 @@ final class InvoiceLedger
         }
 
         $sale = Sale::create([
-            'branch_id' => $invoice->branch_id,
             'user_id' => Auth::id() ?? $invoice->user_id,
             'customer_id' => $invoice->customer_id,
             'source_id' => $invoice->id,

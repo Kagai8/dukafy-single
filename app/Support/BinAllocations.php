@@ -6,28 +6,26 @@ use App\Models\Stock;
 use App\Models\StockLocationAllocation;
 
 /**
- * Bin allocations sit underneath the branch stock total. Putaway may only use
- * the unassigned remainder, and when stock leaves a branch (sales, transfers,
+ * Bin allocations sit underneath the store stock total. Putaway may only use
+ * the unassigned remainder, and when stock leaves the store (sales,
  * adjustments) allocations are trimmed so they never claim more than exists.
  */
 final class BinAllocations
 {
-    public static function allocated(int $branchId, int $productId): float
+    public static function allocated(int $productId): float
     {
         return Quantity::normalize(StockLocationAllocation::query()
-            ->where('branch_id', $branchId)
             ->where('product_id', $productId)
             ->sum('quantity'));
     }
 
-    public static function unassigned(int $branchId, int $productId): float
+    public static function unassigned(int $productId): float
     {
         $onHand = Quantity::normalize(Stock::withoutGlobalScopes()
-            ->where('branch_id', $branchId)
             ->where('product_id', $productId)
             ->value('current_stock') ?? 0);
 
-        return max(0, Quantity::normalize($onHand - self::allocated($branchId, $productId)));
+        return max(0, Quantity::normalize($onHand - self::allocated($productId)));
     }
 
     /**
@@ -36,14 +34,13 @@ final class BinAllocations
      */
     public static function reconcile(Stock $stock): void
     {
-        $excess = Quantity::normalize(self::allocated((int) $stock->branch_id, (int) $stock->product_id) - Quantity::normalize($stock->current_stock));
+        $excess = Quantity::normalize(self::allocated((int) $stock->product_id) - Quantity::normalize($stock->current_stock));
 
         if ($excess <= 0) {
             return;
         }
 
         $allocations = StockLocationAllocation::query()
-            ->where('branch_id', $stock->branch_id)
             ->where('product_id', $stock->product_id)
             ->orderBy('created_at')
             ->orderBy('id')

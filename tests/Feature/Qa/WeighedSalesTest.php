@@ -6,6 +6,7 @@ use App\Models\CompanySetting;
 use App\Models\PosSale;
 use App\Models\PosSaleItem;
 use App\Models\Product;
+use App\Models\Stock;
 use App\Models\Unit;
 use App\Support\WeighCode;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -33,7 +34,7 @@ class WeighedSalesTest extends QaTestCase
 
         $this->rice = $this->makeProduct('QA Rice', 120, 100, 80);
         $this->rice->update(['unit_id' => $this->kilogram->id, 'plu' => '01234']);
-        $this->stockAt($this->rice, $this->warehouse, 10);
+        $this->stockAt($this->rice, 10);
     }
 
     public function test_pos_accepts_a_fractional_weight_line_and_deducts_exactly(): void
@@ -54,9 +55,8 @@ class WeighedSalesTest extends QaTestCase
         $this->assertEquals(1.5, (float) $item->quantity);
         $this->assertEquals(180, (float) $item->sub_total);
 
-        $stock = \App\Models\Stock::withoutGlobalScopes()
+        $stock = Stock::withoutGlobalScopes()
             ->where('product_id', $this->rice->id)
-            ->where('branch_id', $this->warehouse->id)
             ->firstOrFail();
 
         $this->assertEquals(8.5, (float) $stock->current_stock);

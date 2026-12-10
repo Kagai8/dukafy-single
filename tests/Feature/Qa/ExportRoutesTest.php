@@ -8,7 +8,6 @@ use App\Models\PurchaseOrder;
 use App\Models\Quotation;
 use App\Models\Sale;
 use App\Models\Stock;
-use App\Models\StockTransfer;
 use Illuminate\Support\Facades\Route;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
@@ -25,7 +24,6 @@ class ExportRoutesTest extends QaTestCase
         $this->actingAs($this->admin);
 
         $invoice = $this->createPostedInvoice();
-        $transfer = $this->createTransfer();
         $po = $this->createPurchaseOrder();
         $quotation = $this->createQuotation();
 
@@ -37,11 +35,11 @@ class ExportRoutesTest extends QaTestCase
 
         $map = [
             'ids' => '1',
+            'format' => 'pdf',
             'brand' => (string) $this->brand->id,
             'category' => (string) $this->category->id,
             'unit' => (string) $this->unit->id,
             'product' => (string) $this->productA->id,
-            'branch' => (string) $this->branch->id,
             'supplier' => (string) $this->supplier->id,
             'customer' => (string) $this->customer->id,
             'user' => (string) $this->admin->id,
@@ -53,7 +51,6 @@ class ExportRoutesTest extends QaTestCase
             'sale' => (string) ($sale?->id ?? 1),
             'quotation' => (string) $quotation->id,
             'purchase_order' => (string) $po->id,
-            'stock_transfer' => (string) $transfer->id,
             // Records that this sweep does not create; a missing row is a 404,
             // not a 500, so the route still proves it does not crash.
             'adjustment' => '1',
@@ -128,25 +125,10 @@ class ExportRoutesTest extends QaTestCase
         return $invoice->fresh();
     }
 
-    private function createTransfer(): StockTransfer
-    {
-        $this->post(route('stock-transfers.store'), [
-            'source_branch_id' => $this->warehouse->id,
-            'destination_branch_id' => $this->branch->id,
-            'transfer_date' => now()->toDateString(),
-            'items' => [
-                ['product_id' => $this->productA->id, 'quantity' => 2],
-            ],
-        ])->assertRedirect();
-
-        return StockTransfer::withoutGlobalScopes()->latest('id')->firstOrFail();
-    }
-
     private function createPurchaseOrder(): PurchaseOrder
     {
         $this->post(route('purchase-orders.store'), [
             'supplier_id' => $this->supplier->id,
-            'branch_id' => $this->warehouse->id,
             'order_date' => now()->toDateString(),
             'items' => [
                 ['product_id' => $this->productA->id, 'quantity' => 5, 'cost' => 60],

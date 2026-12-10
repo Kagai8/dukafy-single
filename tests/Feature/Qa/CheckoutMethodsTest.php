@@ -2,26 +2,25 @@
 
 namespace Tests\Feature\Qa;
 
-use App\Models\BranchPaymentSetting;
 use App\Models\CardTransaction;
 use App\Models\Invoice;
 use App\Models\MpesaTransaction;
 use App\Models\Payment;
 use App\Models\PaymentAttempt;
+use App\Models\PaymentSetting;
 use App\Models\PosSale;
 use App\Models\Sale;
 
 /**
  * QA: cash, card and M-Pesa all leave an auditable child payment behind, and a
- * confirmed M-Pesa receipt can settle only one document at the branch that
- * received it.
+ * confirmed M-Pesa receipt can settle only one document for the configured
+ * shortcode.
  */
 class CheckoutMethodsTest extends QaTestCase
 {
-    private function mpesaSetting(int $branchId, string $shortcode): BranchPaymentSetting
+    private function mpesaSetting(string $shortcode): PaymentSetting
     {
-        return BranchPaymentSetting::create([
-            'branch_id' => $branchId,
+        return PaymentSetting::create([
             'method' => 'mpesa',
             'provider' => 'mpesa',
             'type' => 'till',
@@ -61,8 +60,7 @@ class CheckoutMethodsTest extends QaTestCase
 
     public function test_card_payment_is_recorded_at_pos_and_on_invoices(): void
     {
-        BranchPaymentSetting::create([
-            'branch_id' => $this->admin->branch_id,
+        PaymentSetting::create([
             'method' => 'card',
             'provider' => 'card',
             'environment' => 'sandbox',
@@ -128,10 +126,9 @@ class CheckoutMethodsTest extends QaTestCase
         $this->assertSame('TEST-CD34', $invoiceCard->auth_code);
     }
 
-    public function test_a_confirmed_mpesa_receipt_settles_only_its_own_branch_once(): void
+    public function test_a_confirmed_mpesa_receipt_settles_only_this_shortcode_once(): void
     {
-        $this->mpesaSetting($this->admin->branch_id, '174379');
-        $this->mpesaSetting($this->branch->id, '600600');
+        $this->mpesaSetting('174379');
 
         $foreign = $this->confirmedMpesa('600600', 'RCP-FOREIGN', 200);
 
@@ -142,7 +139,7 @@ class CheckoutMethodsTest extends QaTestCase
             'mpesaMode' => 'manual',
         ]]))->assertSessionHas('error');
 
-        $this->assertNull($foreign->fresh()->payment_id, 'Another branch cannot claim this receipt.');
+        $this->assertNull($foreign->fresh()->payment_id, 'A receipt from another shortcode cannot be claimed.');
         $this->assertSame(0, PosSale::withoutGlobalScopes()->count());
 
         $own = $this->confirmedMpesa('174379', 'RCP-OWN', 200);
@@ -173,8 +170,7 @@ class CheckoutMethodsTest extends QaTestCase
 
     public function test_a_switched_off_method_is_rejected_on_the_server(): void
     {
-        BranchPaymentSetting::create([
-            'branch_id' => $this->admin->branch_id,
+        PaymentSetting::create([
             'method' => 'card',
             'provider' => 'card',
             'environment' => 'sandbox',
@@ -193,8 +189,7 @@ class CheckoutMethodsTest extends QaTestCase
         $this->assertSame(0, PosSale::withoutGlobalScopes()->count());
         $this->assertSame(0, CardTransaction::count());
 
-        BranchPaymentSetting::create([
-            'branch_id' => $this->admin->branch_id,
+        PaymentSetting::create([
             'method' => 'cash',
             'provider' => 'cash',
             'environment' => 'live',
@@ -211,7 +206,7 @@ class CheckoutMethodsTest extends QaTestCase
 
     public function test_debt_repayment_claims_a_confirmed_mpesa_receipt(): void
     {
-        $this->mpesaSetting($this->admin->branch_id, '174379');
+        $this->mpesaSetting('174379');
 
         $this->actingAs($this->admin)->post(route('pos.store'), [
             'customer_id' => $this->customer->id,
@@ -242,10 +237,9 @@ class CheckoutMethodsTest extends QaTestCase
         $this->assertSame(0.0, (float) $this->customer->debts()->where('status', 'active')->sum('balance'));
     }
 
-    private function pesapalSetting(): BranchPaymentSetting
+    private function pesapalSetting(): PaymentSetting
     {
-        return BranchPaymentSetting::create([
-            'branch_id' => $this->admin->branch_id,
+        return PaymentSetting::create([
             'method' => 'card',
             'provider' => 'pesapal',
             'environment' => 'sandbox',
@@ -258,10 +252,10 @@ class CheckoutMethodsTest extends QaTestCase
         ]);
     }
 
-    private function confirmedCardOrder(string $reference, float $amount): PaymentAttempt
+    private function confirmedCardOrder(string $reference, float $amount, ?PaymentSetting $setting = null): PaymentAttempt
     {
         return PaymentAttempt::create([
-            'branch_id' => $this->admin->branch_id,
+            'payment_setting_id' => $setting?->id,
             'method' => 'card',
             'provider' => 'pesapal',
             'amount' => $amount,

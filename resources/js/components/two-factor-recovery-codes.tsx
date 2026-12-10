@@ -51,8 +51,8 @@ export default function TwoFactorRecoveryCodes({
                 Recovery codes
             </p>
             <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-                Regain access if you lose your 2FA device. Branch them in a
-                secure password manager.
+                Regain access if you lose your 2FA device. Keep them in a secure
+                password manager.
             </p>
 
             <div className="mt-3 flex flex-col gap-2 select-none sm:flex-row sm:items-center">

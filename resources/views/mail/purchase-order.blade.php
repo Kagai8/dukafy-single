@@ -33,10 +33,10 @@
                                 <tr>
                                     <td style="padding:10px 14px; border-top:1px solid #e5e7eb; background:#f9fafb; font-size:11px; letter-spacing:0.06em; text-transform:uppercase; color:#6b7280;">Deliver to</td>
                                     <td style="padding:10px 14px; border-top:1px solid #e5e7eb; font-size:13px;">
-                                        {{ $purchaseOrder->branch?->name ?? '—' }}
-                                        @if ($purchaseOrder->branch?->address)
+                                        {{ \App\Models\CompanySetting::active()?->name ?? '—' }}
+                                        @if (\App\Models\CompanySetting::active()?->address)
                                             <br>
-                                            <span style="font-size:12px; line-height:1.5; color:#6b7280;">{!! nl2br(e($purchaseOrder->branch->address)) !!}</span>
+                                            <span style="font-size:12px; line-height:1.5; color:#6b7280;">{!! nl2br(e(\App\Models\CompanySetting::active()?->address)) !!}</span>
                                         @endif
                                     </td>
                                 </tr>

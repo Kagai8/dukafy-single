@@ -4,7 +4,9 @@ namespace Tests\Feature\Qa;
 
 use App\Models\Invoice;
 use App\Models\PosSale;
+use App\Models\PosSaleItem;
 use App\Models\Quotation;
+use App\Models\SaleItem;
 
 /**
  * QA: lines keep the product name/SKU they were sold (or quoted) under, so a
@@ -49,8 +51,8 @@ class ProductSnapshotTest extends QaTestCase
 
         $sale = PosSale::withoutGlobalScopes()->latest('id')->firstOrFail();
         $posLine = $sale->items()->firstOrFail();
-        $ledgerLine = \App\Models\SaleItem::query()
-            ->where('source_item_type', \App\Models\PosSaleItem::class)
+        $ledgerLine = SaleItem::query()
+            ->where('source_item_type', PosSaleItem::class)
             ->where('source_item_id', $posLine->id)
             ->firstOrFail();
 

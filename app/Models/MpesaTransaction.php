@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphOne;
+use Illuminate\Support\Carbon;
 
 /**
  * App\Models\MpesaTransaction
@@ -18,14 +19,14 @@ use Illuminate\Database\Eloquent\Relations\MorphOne;
  * @property string|null $account_reference
  * @property string|null $first_name
  * @property string|null $last_name
- * @property \Illuminate\Support\Carbon|null $created_at
- * @property \Illuminate\Support\Carbon|null $updated_at
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
  * @property int|null $payment_id
  * @property float $amount
  * @property string $status
  * @property string|null $result_desc
  * @property string|null $checkout_request_id
- * @property-read \App\Models\Payment|null $payment
+ * @property-read Payment|null $payment
  *
  * @method static \Illuminate\Database\Eloquent\Builder<static> newModelQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static> newQuery()
@@ -56,17 +57,16 @@ class MpesaTransaction extends Model
     ];
 
     /**
-     * A confirmed Daraja receipt can settle only one document, only at the
-     * branch whose shortcode received it, and only for its own amount.
+     * A confirmed Daraja receipt can settle only one document, only for this
+     * store's M-Pesa shortcode, and only for its own amount.
      */
-    public static function claimConfirmed(?int $branchId, ?string $reference, ?float $expectedAmount = null): ?self
+    public static function claimConfirmed(?string $reference, ?float $expectedAmount = null): ?self
     {
-        if (! $branchId || ! $reference) {
+        if (! $reference) {
             return null;
         }
 
-        $shortcode = BranchPaymentSetting::where('branch_id', $branchId)
-            ->where('method', 'mpesa')
+        $shortcode = PaymentSetting::where('method', 'mpesa')
             ->value('business_number');
 
         if (! $shortcode) {
@@ -102,7 +102,7 @@ class MpesaTransaction extends Model
         }
 
         if ($existing->business_shortcode !== $shortcode) {
-            throw new \RuntimeException('That M-Pesa receipt belongs to another branch.');
+            throw new \RuntimeException('That M-Pesa receipt belongs to a different M-Pesa shortcode.');
         }
 
         if ($existing->status !== 'COMPLETED') {
@@ -113,7 +113,7 @@ class MpesaTransaction extends Model
     }
 
     /**
-     * @return MorphOne<\App\Models\Payment, $this>
+     * @return MorphOne<Payment, $this>
      */
     public function payment(): MorphOne
     {

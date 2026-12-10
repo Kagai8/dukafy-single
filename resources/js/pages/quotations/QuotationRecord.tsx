@@ -6,7 +6,6 @@ export interface QuotationRecordData {
     quotation_date: string;
     valid_until: string | null;
     customer_name: string;
-    branch_name: string;
     user_name: string;
     total_amount: number;
     status: string;
@@ -57,8 +56,6 @@ export function QuotationRecord({ quote }: { quote: QuotationRecordData }) {
             amountCaption="Quotation total"
             partyLabel="Customer"
             partyName={quote.customer_name}
-            contextLabel="Branch"
-            contextValue={quote.branch_name}
             meta={[
                 {
                     icon: CalendarDays,

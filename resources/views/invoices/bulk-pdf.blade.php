@@ -17,7 +17,6 @@
                 <th width="10%">Date</th>
                 <th width="12%">Invoice #</th>
                 <th width="20%">Customer</th>
-                <th width="15%">Branch</th>
                 <th width="5%" class="text-right">Items</th>
                 <th width="12%" class="text-right">Total</th>
                 <th width="12%" class="text-right">Paid</th>
@@ -30,7 +29,6 @@
                     <td>{{ $inv->invoice_date->format('d M Y') }}</td>
                     <td class="ref-cell">{{ $inv->invoice_number }}</td>
                     <td>{{ $inv->customer->name ?? 'Walk-in Customer' }}</td>
-                    <td>{{ $inv->branch->name ?? '-' }}</td>
                     <td align="right">{{ $inv->items_count }}</td>
                     <td class="amount-cell">{{ number_format($inv->total_amount, 2) }}</td>
                     <td class="amount-cell">{{ number_format($inv->paid_amount, 2) }}</td>
@@ -47,7 +45,7 @@
         </tbody>
         <tfoot>
             <tr class="total-row">
-                <td colspan="5" align="right">TOTALS:</td>
+                <td colspan="4" align="right">TOTALS:</td>
                 <td class="amount-cell">{{ number_format($invoices->sum('total_amount'), 2) }}</td>
                 <td class="amount-cell">{{ number_format($invoices->sum('paid_amount'), 2) }}</td>
                 <td></td>

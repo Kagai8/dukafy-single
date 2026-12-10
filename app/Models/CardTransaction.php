@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphOne;
+use Illuminate\Support\Carbon;
 
 /**
  * App\Models\CardTransaction
@@ -15,9 +16,9 @@ use Illuminate\Database\Eloquent\Relations\MorphOne;
  * @property string|null $last_four
  * @property string|null $auth_code
  * @property string|null $terminal_id
- * @property \Illuminate\Support\Carbon|null $created_at
- * @property \Illuminate\Support\Carbon|null $updated_at
- * @property-read \App\Models\Payment|null $payment
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
+ * @property-read Payment|null $payment
  *
  * @method static \Illuminate\Database\Eloquent\Builder<static> newModelQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static> newQuery()
@@ -37,7 +38,7 @@ class CardTransaction extends Model
     ];
 
     /**
-     * @return MorphOne<\App\Models\Payment, $this>
+     * @return MorphOne<Payment, $this>
      */
     public function payment(): MorphOne
     {

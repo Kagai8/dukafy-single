@@ -16,11 +16,6 @@ export const AdjustmentTableConfig = {
             className: 'p-4 border font-bold',
         },
         {
-            label: 'Branch',
-            key: 'branch_name', // Matches joined branch name
-            className: 'p-4 border',
-        },
-        {
             label: 'Reason',
             key: 'reason_name', // Maps to the adjustment reason name
             type: 'tag-status',

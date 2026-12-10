@@ -10,8 +10,6 @@ export interface SupplierReturnRow {
     id: number;
     return_number: string;
     return_date: string | null;
-    branch: string | null;
-    branch_code: string | null;
     supplier: string;
     source_reference: string | null;
     reason: string | null;
@@ -40,13 +38,6 @@ export interface SupplierReturnFilters {
     date_to?: string | null;
     credit_status?: string | null;
     status?: string | null;
-    branch_id?: number | null;
-}
-
-export interface SupplierBranchOption {
-    id: number;
-    name: string;
-    code: string | null;
 }
 
 export interface SupplierOption {
@@ -87,8 +78,7 @@ export interface SupplierLine {
     unit_cost: number;
 }
 
-export interface SupplierBranchStock {
-    branch_id: number;
+export interface SupplierStock {
     product_id: number;
     current_stock: number;
 }
@@ -102,11 +92,11 @@ export interface SupplierReturnsPageProps {
         total: number;
     };
     stats: SupplierReturnStats;
-    branches: SupplierBranchOption[];
     suppliers: SupplierOption[];
     products: SupplierProductOption[];
     reasons: string[];
-    branch_stocks: SupplierBranchStock[];
+    /** On-hand units per product, used to warn before submitting. */
+    stock?: SupplierStock[];
     filters: SupplierReturnFilters;
     can: { process: boolean };
 }

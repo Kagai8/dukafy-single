@@ -1,6 +1,5 @@
 <x-pdf-receipt
     doc-title="Payment Receipt"
-    :branch="$invoice->branch"
     :footer-note="$invoice->status === 'void' ? 'VOIDED — not a valid receipt' : ($invoice->status === 'draft' ? 'DRAFT — not a valid receipt' : null)">
 
     <table class="meta">

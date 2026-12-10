@@ -102,7 +102,6 @@ class TaxSettingsTest extends QaTestCase
             'name' => 'QA Tax Clerk',
             'email' => 'qa.tax.clerk@example.test',
             'password' => 'password-123',
-            'branch_id' => $this->branch->id,
         ]);
         $user->assignRole($role);
 

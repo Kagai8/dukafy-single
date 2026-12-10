@@ -31,11 +31,6 @@ export const PurchaseOrderTableConfig = {
             key: 'supplier_name',
             className: 'p-4 border font-medium',
         },
-        {
-            label: 'Destination',
-            key: 'branch_name',
-            className: 'p-4 border text-sm text-muted-foreground',
-        },
 
         // 3. DATES
         {

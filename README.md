@@ -1,6 +1,6 @@
 # Duka-Fy
 
-Multi-branch inventory, POS and finance system. Laravel 12 (PHP 8.4) + Inertia 2 / React 19, PostgreSQL.
+Single-store inventory, POS and finance system — one store with many users and cashiers, complete finance (invoices, payments, debts, expenses, reports), a warehouse with bins and docks, and customer deliveries. Laravel 12 (PHP 8.4) + Inertia 2 / React 19, PostgreSQL.
 
 ## Requirements
 
@@ -31,9 +31,9 @@ docker compose up --build -d
 
 | Service | Port | Purpose |
 | --- | --- | --- |
-| `app` | 8090 | Apache + PHP, the only service that runs migrations |
-| `db` | 5433 | PostgreSQL 18 (volume `pgdata`) |
-| `mail` | 8026 | Mailpit inbox for every outgoing email |
+| `app` | 8080 | Apache + PHP, the only service that runs migrations |
+| `db` | 5434 | PostgreSQL 18 (volume `pgdata`) |
+| `mail` | 8025 | Mailpit inbox for every outgoing email |
 | `queue` | — | `queue:work` for emails and background jobs |
 | `scheduler` | — | `schedule:work` for discount expiry and stock snapshots |
 
@@ -99,8 +99,8 @@ Tests run against a dedicated PostgreSQL database `inventory_db_testing`
 (see `phpunit.xml`); they use `RefreshDatabase`, so the dev data is untouched.
 
 ```sh
-php artisan test                    # full suite
-php artisan test --compact tests/Feature/Qa
+vendor/bin/phpunit                  # full suite
+vendor/bin/phpunit tests/Feature/Qa # behavioural QA suite
 vendor/bin/pint --test              # PHP style
 npm run format:check                # Prettier
 npm run types                       # tsc --noEmit
@@ -155,7 +155,7 @@ both cases, so the frontend needs no per-host change.
 
 | Host | Notes |
 | --- | --- |
-| Render | `render.yaml` blueprint included. Free Postgres is deleted after 30 days — use Neon with `DB_URL` for a longer test. Free web services sleep after 15 min idle and have no worker services, so keep `RUN_WORKERS=true` and ping `/up` from an external uptime monitor every 10 min. |
+| Render | `render.yaml` blueprint included; it creates the `dukafy-single` web service and its own `dukafy-single-db` database — never reuse the multi-store database. Free Postgres is deleted after 30 days — use Neon with `DB_URL` for a longer test. Free web services sleep after 15 min idle and have no worker services, so keep `RUN_WORKERS=true` and ping `/up` from an external uptime monitor every 10 min. The blueprint seeds demo data on the first boot (`RUN_SEEDERS=true`) — remove that variable once the first deploy is healthy. Resend must use port `2465`; free Render services block 25/465/587. |
 | Koyeb / Railway | Single Docker service works; set `TRUSTED_PROXIES=*`, attach a volume or use S3, add Neon for the database. Railway can also run the queue/scheduler as extra processes. |
 | Fly.io | Deploy the Dockerfile, mount a volume at `storage/app/public`, set `TRUSTED_PROXIES=*`; machines scale to zero unless kept warm. |
 | VPS (Apache/nginx + TLS) | Run `docker compose up -d --build`, keep `TRUSTED_PROXIES` unset, terminate TLS in front. The full compose stack already runs workers separately. |

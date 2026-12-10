@@ -1,7 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { toast } from '@/components/custom-toast';
-import ActiveCart from '@/components/Partials/ActiveCart';
+import ActiveCart, {
+    type DeliveryDraft,
+} from '@/components/Partials/ActiveCart';
 import CategoryTabs from '@/components/Partials/CategoryTabs';
 import ClearCartModal from '@/components/Partials/ClearCartModal';
 import CloseRegisterModal from '@/components/Partials/CloseRegisterModal';
@@ -27,7 +29,6 @@ import { cn } from '@/lib/utils';
 import { decodeWeighCode } from '@/lib/weigh-code';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
-    Store as Branch,
     ChevronLeft,
     ChevronRight,
     Home,
@@ -36,6 +37,7 @@ import {
     PauseCircle,
     Search,
     ShoppingBasket,
+    Store,
     UtensilsCrossed,
     Wand2,
     Wifi,
@@ -65,6 +67,15 @@ interface PaymentPreset {
     method: TenderMethod;
     tendered?: number;
 }
+
+const addonTotal = (item: any) =>
+    (Array.isArray(item?.addons) ? item.addons : []).reduce(
+        (sum: number, addon: any) => sum + Number(addon?.price || 0),
+        0,
+    );
+
+const unitPriceWithExtras = (item: any) =>
+    Number(item.price || 0) + addonTotal(item);
 
 export default function PosIndex({
     initialProducts,
@@ -154,6 +165,13 @@ export default function PosIndex({
     const [cart, setCart] = useState<any[]>([]);
     const [selectedCustomer, setSelectedCustomer] =
         useState<any>(defaultCustomer);
+    const [delivery, setDelivery] = useState<DeliveryDraft>({
+        enabled: false,
+        address: '',
+        contactName: '',
+        contactPhone: '',
+        scheduledFor: '',
+    });
     const [mobilePane, setMobilePane] = useState<'products' | 'cart'>(
         'products',
     );
@@ -178,15 +196,6 @@ export default function PosIndex({
         product: any;
         mode: 'add' | 'edit';
     } | null>(null);
-
-    const addonTotal = (item: any) =>
-        (Array.isArray(item?.addons) ? item.addons : []).reduce(
-            (sum: number, addon: any) => sum + Number(addon?.price || 0),
-            0,
-        );
-
-    const unitPriceWithExtras = (item: any) =>
-        Number(item.price || 0) + addonTotal(item);
 
     const cartTaxLines = useMemo(
         () =>
@@ -825,7 +834,7 @@ export default function PosIndex({
                         className="hidden text-muted-foreground/60 sm:block"
                     />
                     <span className="hidden items-center gap-1.5 rounded-md bg-primary/10 px-2 py-1 text-[10px] font-semibold tracking-wide text-primary uppercase sm:flex">
-                        <Branch size={11} />
+                        <Store size={11} />
                         POS terminal
                     </span>
                 </div>
@@ -989,6 +998,8 @@ export default function PosIndex({
                             onToggleAddon={toggleAddon}
                             onEditWeight={handleEditWeight}
                             total={cartTotal}
+                            delivery={delivery}
+                            onDeliveryChange={setDelivery}
                             onCheckout={handleCheckout}
                             onPark={handleParkSale}
                             onClear={handleClearCart}
@@ -1100,6 +1111,16 @@ export default function PosIndex({
                 totalAmount={payableAmount}
                 initialMethod={paymentPreset?.method}
                 initialTendered={paymentPreset?.tendered}
+                delivery={delivery}
+                onSaleCompleted={() =>
+                    setDelivery({
+                        enabled: false,
+                        address: '',
+                        contactName: '',
+                        contactPhone: '',
+                        scheduledFor: '',
+                    })
+                }
                 customer={
                     selectedCustomer || { id: 1, name: 'Walk-in Customer' }
                 }

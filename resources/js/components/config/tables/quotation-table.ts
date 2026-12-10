@@ -47,12 +47,6 @@ export const QuotationTableConfig = {
             className: 'p-4 border font-medium',
             sortable: true,
         },
-        {
-            label: 'Branch',
-            key: 'branch_name',
-            className: 'p-4 border text-sm text-muted-foreground',
-            defaultHidden: true,
-        },
 
         // Financials
         {

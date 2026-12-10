@@ -5,8 +5,6 @@ namespace App\Support;
 use App\Models\Expense;
 use App\Models\ExpenseCategory;
 use App\Models\PurchaseOrder;
-use App\Models\Scopes\BranchScope;
-use App\Models\StockTransfer;
 use App\Models\VehicleFuelEntry;
 
 /**
@@ -30,11 +28,8 @@ class ExpenseLedger
         $entry->loadMissing(['vehicle', 'user']);
         $vehicle = $entry->vehicle;
 
-        // Company-wide vehicles have no branch; the register is branch-scoped,
-        // so the spend is filed under the branch of whoever logged it.
-        $branchId = $vehicle?->branch_id ?? $entry->user?->branch_id;
-
-        if (! $vehicle || ! $branchId) {
+        // The register files the spend under whoever logged it.
+        if (! $vehicle) {
             self::forget('fuel_entry', (int) $entry->id);
 
             return;
@@ -57,7 +52,6 @@ class ExpenseLedger
         ])->filter()->implode(' · ');
 
         self::record('fuel_entry', (int) $entry->id, [
-            'branch_id' => $branchId,
             'expense_category_id' => self::category()->id,
             'user_id' => $entry->user_id,
             'expense_date' => $entry->entry_date,
@@ -82,7 +76,6 @@ class ExpenseLedger
         $order->loadMissing('supplier');
 
         self::record('purchase_order', (int) $order->id, [
-            'branch_id' => $order->branch_id,
             'expense_category_id' => self::category()->id,
             'user_id' => $order->user_id,
             'expense_date' => $order->received_at ?? $order->order_date ?? $order->created_at,
@@ -94,36 +87,12 @@ class ExpenseLedger
         ]);
     }
 
-    public static function syncStockTransfer(StockTransfer $transfer): void
-    {
-        $cost = $transfer->delivery_cost === null ? null : round((float) $transfer->delivery_cost, 2);
-
-        if ($transfer->delivery_type !== 'external' || $cost === null || $cost <= 0) {
-            self::forget('stock_transfer', (int) $transfer->id);
-
-            return;
-        }
-
-        self::record('stock_transfer', (int) $transfer->id, [
-            'branch_id' => $transfer->source_branch_id,
-            'expense_category_id' => self::category()->id,
-            'user_id' => $transfer->user_id,
-            'expense_date' => $transfer->delivery_time ?? $transfer->transfer_date ?? $transfer->created_at,
-            'payee' => $transfer->carrier_name ?: 'Carrier',
-            'payment_method' => 'other',
-            'payment_reference' => $transfer->reference,
-            'amount' => $cost,
-            'notes' => 'Carrier delivery · '.$transfer->reference.($transfer->delivery_cost_paid ? ' · paid' : ' · unpaid'),
-        ]);
-    }
-
     /**
      * @param  array<string, mixed>  $attributes
      */
     public static function record(string $sourceType, int $sourceId, array $attributes): Expense
     {
-        $expense = Expense::withoutGlobalScope(BranchScope::class)
-            ->withTrashed()
+        $expense = Expense::withTrashed()
             ->firstOrNew(['source_type' => $sourceType, 'source_id' => $sourceId]);
 
         $expense->fill($attributes);
@@ -135,8 +104,7 @@ class ExpenseLedger
 
     public static function forget(string $sourceType, int $sourceId): void
     {
-        Expense::withoutGlobalScope(BranchScope::class)
-            ->withTrashed()
+        Expense::withTrashed()
             ->where('source_type', $sourceType)
             ->where('source_id', $sourceId)
             ->get()

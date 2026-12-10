@@ -3,12 +3,14 @@
 namespace App\Models;
 
 use App\Models\Concerns\LogsActivity;
-use App\Models\Scopes\BranchScope;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 
 /**
@@ -17,12 +19,11 @@ use Illuminate\Support\Facades\Auth;
  * QA-GENERATED: generated from the live schema. Re-run the generator after a migration.
  *
  * @property int $id
- * @property int $branch_id
  * @property int $user_id
  * @property int $customer_id
  * @property string $invoice_number
- * @property \Illuminate\Support\Carbon $invoice_date
- * @property \Illuminate\Support\Carbon|null $due_date
+ * @property Carbon $invoice_date
+ * @property Carbon|null $due_date
  * @property float $sub_total
  * @property float $tax_amount
  * @property float $discount_amount
@@ -31,26 +32,25 @@ use Illuminate\Support\Facades\Auth;
  * @property string $status
  * @property string $payment_status
  * @property string|null $payment_arrangement
- * @property \Illuminate\Support\Carbon|null $voided_at
+ * @property Carbon|null $voided_at
  * @property string|null $void_reason
  * @property string|null $notes
- * @property \Illuminate\Support\Carbon|null $created_at
- * @property \Illuminate\Support\Carbon|null $updated_at
- * @property \Illuminate\Support\Carbon|null $deleted_at
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
+ * @property Carbon|null $deleted_at
  * @property int|null $void_requested_by
  * @property int|null $voided_by
- * @property \Illuminate\Support\Carbon|null $refunded_at
+ * @property Carbon|null $refunded_at
  * @property int|null $refunded_by
  * @property int|null $quotation_id
- * @property-read \App\Models\Customer|null $customer
- * @property-read \App\Models\Sale|null $sale
- * @property-read \App\Models\Branch|null $branch
- * @property-read \App\Models\User|null $refunder
- * @property-read \App\Models\User|null $user
- * @property-read \App\Models\User|null $voidApprover
- * @property-read \App\Models\User|null $voidRequester
- * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\InvoiceItem> $items
- * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\Payment> $payments
+ * @property-read Customer|null $customer
+ * @property-read Sale|null $sale
+ * @property-read User|null $refunder
+ * @property-read User|null $user
+ * @property-read User|null $voidApprover
+ * @property-read User|null $voidRequester
+ * @property-read Collection<int, InvoiceItem> $items
+ * @property-read Collection<int, Payment> $payments
  *
  * @method static \Illuminate\Database\Eloquent\Builder<static> newModelQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static> newQuery()
@@ -74,7 +74,6 @@ class Invoice extends Model
 
     protected $fillable = [
         // Context
-        'branch_id',
         'user_id',
         'customer_id',
         'quotation_id',
@@ -121,19 +120,11 @@ class Invoice extends Model
         'paid_amount' => 'decimal:2',
     ];
 
-    /**
-     * The "Booted" method handles the Branch Scope automatically.
-     */
     protected static function booted()
     {
-        static::addGlobalScope(new BranchScope);
-
         static::creating(function ($model) {
             $user = Auth::user();
             if ($user) {
-                if (empty($model->branch_id)) {
-                    $model->branch_id = $user->branch_id;
-                }
                 if (empty($model->user_id)) {
                     $model->user_id = $user->id;
                 }
@@ -144,7 +135,7 @@ class Invoice extends Model
     // --- Relationships ---
 
     /**
-     * @return HasMany<\App\Models\InvoiceItem, $this>
+     * @return HasMany<InvoiceItem, $this>
      */
     public function items(): HasMany
     {
@@ -152,7 +143,7 @@ class Invoice extends Model
     }
 
     /**
-     * @return HasMany<\App\Models\Payment, $this>
+     * @return HasMany<Payment, $this>
      */
     public function payments(): HasMany
     {
@@ -160,15 +151,7 @@ class Invoice extends Model
     }
 
     /**
-     * @return BelongsTo<\App\Models\Branch, $this>
-     */
-    public function branch(): BelongsTo
-    {
-        return $this->belongsTo(Branch::class);
-    }
-
-    /**
-     * @return BelongsTo<\App\Models\Customer, $this>
+     * @return BelongsTo<Customer, $this>
      */
     public function customer(): BelongsTo
     {
@@ -176,7 +159,7 @@ class Invoice extends Model
     }
 
     /**
-     * @return BelongsTo<\App\Models\User, $this>
+     * @return BelongsTo<User, $this>
      */
     public function user(): BelongsTo
     {
@@ -184,7 +167,7 @@ class Invoice extends Model
     }
 
     /**
-     * @return BelongsTo<\App\Models\User, $this>
+     * @return BelongsTo<User, $this>
      */
     public function voidRequester(): BelongsTo
     {
@@ -192,7 +175,7 @@ class Invoice extends Model
     }
 
     /**
-     * @return BelongsTo<\App\Models\User, $this>
+     * @return BelongsTo<User, $this>
      */
     public function voidApprover(): BelongsTo
     {
@@ -201,7 +184,7 @@ class Invoice extends Model
 
     // 🟢 Refund Relationship
     /**
-     * @return BelongsTo<\App\Models\User, $this>
+     * @return BelongsTo<User, $this>
      */
     public function refunder(): BelongsTo
     {
@@ -209,10 +192,18 @@ class Invoice extends Model
     }
 
     /**
-     * @return MorphOne<\App\Models\Sale, $this>
+     * @return MorphOne<Sale, $this>
      */
     public function sale(): MorphOne
     {
         return $this->morphOne(Sale::class, 'source');
+    }
+
+    /**
+     * @return HasOne<Delivery, $this>
+     */
+    public function delivery(): HasOne
+    {
+        return $this->hasOne(Delivery::class);
     }
 }

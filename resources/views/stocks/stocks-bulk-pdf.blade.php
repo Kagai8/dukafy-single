@@ -10,7 +10,6 @@
         <thead>
             <tr>
                 <th width="5%">#</th>
-                <th width="15%">Branch</th>
                 <th width="30%">Product</th>
                 <th width="15%">SKU</th>
                 <th width="10%" style="text-align: right;">On Hand</th>
@@ -25,7 +24,6 @@
                 @endphp
                 <tr class="{{ $isLow ? 'row-low-stock' : '' }}">
                     <td align="center">{{ $loop->iteration }}</td>
-                    <td>{{ $s->branch->name ?? '—' }}</td>
                     <td><strong>{{ $s->product->name ?? '—' }}</strong></td>
                     <td class="sku-cell">{{ $s->product->sku ?? '—' }}</td>
 

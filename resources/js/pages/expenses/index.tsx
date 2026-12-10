@@ -35,7 +35,6 @@ import { formatCurrency, formatDate } from '@/lib/utils';
 import { type BreadcrumbItem } from '@/types';
 import { Head, router, useForm, usePage } from '@inertiajs/react';
 import {
-    Building2,
     CalendarDays,
     Eye,
     Layers,
@@ -74,7 +73,6 @@ interface ExpenseRow {
     is_auto: boolean;
     source_label: string | null;
     category: { id: number; name: string } | null;
-    branch: { id: number; name: string; code: string } | null;
     user: { id: number; name: string } | null;
 }
 
@@ -95,7 +93,6 @@ interface ExpensePagination {
 interface ExpenseIndexProps {
     expenses: ExpensePagination;
     categories: ExpenseCategory[];
-    branches: { id: number; name: string; code: string }[];
     stats: {
         this_month: number;
         last_month: number;
@@ -107,7 +104,6 @@ interface ExpenseIndexProps {
     filters: {
         search: string | null;
         category: number | null;
-        branch: number | null;
         dateFrom: string | null;
         dateTo: string | null;
         perPage: number;
@@ -138,7 +134,6 @@ const dateOnly = (value: string | null | undefined) =>
 export default function ExpensesIndex({
     expenses,
     categories,
-    branches,
     stats,
     filters,
     counts,
@@ -146,7 +141,6 @@ export default function ExpensesIndex({
     methods,
 }: ExpenseIndexProps) {
     const { flash } = usePage<PageProps>().props;
-    const isGlobalView = branches.length > 0;
 
     const [showFilters, setShowFilters] = useState(false);
     const [editing, setEditing] = useState<ExpenseRow | null>(null);
@@ -177,7 +171,6 @@ export default function ExpensesIndex({
 
     const expenseForm = useForm({
         expense_category_id: '',
-        branch_id: filters.branch ? String(filters.branch) : '',
         expense_date: todayString(),
         payee: '',
         payment_method: 'cash',
@@ -190,7 +183,6 @@ export default function ExpensesIndex({
         search: filters.search ?? '',
         perPage: String(filters.perPage || 10),
         category: filters.category ? String(filters.category) : '',
-        branch: filters.branch ? String(filters.branch) : '',
         dateFrom: filters.dateFrom ?? '',
         dateTo: filters.dateTo ?? '',
     });
@@ -206,14 +198,7 @@ export default function ExpensesIndex({
         const query: Record<string, string> = {};
 
         (
-            [
-                'search',
-                'perPage',
-                'category',
-                'branch',
-                'dateFrom',
-                'dateTo',
-            ] as const
+            ['search', 'perPage', 'category', 'dateFrom', 'dateTo'] as const
         ).forEach((key) => {
             if (merged[key]) query[key] = merged[key];
         });
@@ -234,7 +219,6 @@ export default function ExpensesIndex({
             search: '',
             perPage: filterForm.data.perPage,
             category: '',
-            branch: '',
             dateFrom: '',
             dateTo: '',
         });
@@ -250,7 +234,6 @@ export default function ExpensesIndex({
 
     const activeFilterCount =
         (filterForm.data.category ? 1 : 0) +
-        (filterForm.data.branch ? 1 : 0) +
         (filterForm.data.dateFrom || filterForm.data.dateTo ? 1 : 0);
 
     const filterFields: FilterField[] = [
@@ -269,23 +252,6 @@ export default function ExpensesIndex({
                 })),
             ],
         },
-        ...(isGlobalView
-            ? ([
-                  {
-                      type: 'select',
-                      key: 'branch',
-                      label: 'Branch',
-                      placeholder: 'All branches',
-                      options: [
-                          { label: 'All branches', value: '' },
-                          ...branches.map((branch) => ({
-                              label: `${branch.name} (${branch.code})`,
-                              value: String(branch.id),
-                          })),
-                      ],
-                  },
-              ] as FilterField[])
-            : []),
         {
             type: 'date-range',
             label: 'Spent between',
@@ -296,7 +262,6 @@ export default function ExpensesIndex({
 
     const filterValues: FilterValues = {
         category: filterForm.data.category,
-        branch: filterForm.data.branch,
         dateFrom: filterForm.data.dateFrom,
         dateTo: filterForm.data.dateTo,
     };
@@ -305,14 +270,12 @@ export default function ExpensesIndex({
         filterForm.setData({
             ...filterForm.data,
             category: values.category ?? '',
-            branch: values.branch ?? '',
             dateFrom: values.dateFrom ?? '',
             dateTo: values.dateTo ?? '',
         });
         setShowFilters(false);
         navigate({
             category: values.category ?? '',
-            branch: values.branch ?? '',
             dateFrom: values.dateFrom ?? '',
             dateTo: values.dateTo ?? '',
         });
@@ -322,11 +285,10 @@ export default function ExpensesIndex({
         filterForm.setData({
             ...filterForm.data,
             category: '',
-            branch: '',
             dateFrom: '',
             dateTo: '',
         });
-        navigate({ category: '', branch: '', dateFrom: '', dateTo: '' });
+        navigate({ category: '', dateFrom: '', dateTo: '' });
     };
 
     const openCreate = () => {
@@ -334,10 +296,6 @@ export default function ExpensesIndex({
         expenseForm.reset();
         expenseForm.clearErrors();
         expenseForm.setData('expense_date', todayString());
-        expenseForm.setData(
-            'branch_id',
-            filters.branch ? String(filters.branch) : '',
-        );
         expenseForm.setData('payment_method', 'cash');
         setFormOpen(true);
     };
@@ -349,7 +307,6 @@ export default function ExpensesIndex({
             expense_category_id: expense.category
                 ? String(expense.category.id)
                 : '',
-            branch_id: expense.branch ? String(expense.branch.id) : '',
             expense_date: dateOnly(expense.expense_date),
             payee: expense.payee ?? '',
             payment_method: expense.payment_method,
@@ -502,22 +459,6 @@ export default function ExpensesIndex({
             placeholder: 'e.g. Shell, landlord, payroll',
             colSpan: 2,
         },
-        ...(isGlobalView
-            ? ([
-                  {
-                      id: 'expense-branch',
-                      key: 'expense-branch',
-                      name: 'branch_id',
-                      label: 'Branch',
-                      type: 'single-select',
-                      options: branches.map((branch) => ({
-                          value: String(branch.id),
-                          label: `${branch.name} (${branch.code})`,
-                      })),
-                      colSpan: 2,
-                  },
-              ] as FieldProps[])
-            : []),
         {
             id: 'expense-payment-reference',
             key: 'expense-payment-reference',
@@ -737,7 +678,7 @@ export default function ExpensesIndex({
                     open={showFilters}
                     onOpenChange={setShowFilters}
                     title="Filter expenses"
-                    description="Narrow the register by category, branch or the date the money was spent."
+                    description="Narrow the register by category or the date the money was spent."
                     fields={filterFields}
                     value={filterValues}
                     onApply={applyFilters}
@@ -845,11 +786,6 @@ export default function ExpensesIndex({
                                         <th className="px-3 py-2 font-semibold">
                                             Paid via
                                         </th>
-                                        {isGlobalView && (
-                                            <th className="px-3 py-2 font-semibold">
-                                                Branch
-                                            </th>
-                                        )}
                                         <th className="px-3 py-2 text-right font-semibold">
                                             Amount
                                         </th>
@@ -943,13 +879,6 @@ export default function ExpensesIndex({
                                                     expense.payment_method
                                                 ] ?? expense.payment_method}
                                             </td>
-                                            {isGlobalView && (
-                                                <td className="px-3 py-2.5 text-muted-foreground">
-                                                    {expense.branch
-                                                        ? `${expense.branch.name} (${expense.branch.code})`
-                                                        : '—'}
-                                                </td>
-                                            )}
                                             <td className="px-3 py-2.5 text-right font-semibold text-foreground tabular-nums">
                                                 {formatCurrency(expense.amount)}
                                             </td>
@@ -1058,9 +987,6 @@ export default function ExpensesIndex({
                                                 {methodLabels[
                                                     expense.payment_method
                                                 ] ?? expense.payment_method}
-                                                {isGlobalView && expense.branch
-                                                    ? ` · ${expense.branch.name}`
-                                                    : ''}
                                                 {expense.is_auto && (
                                                     <Badge
                                                         variant="outline"
@@ -1259,13 +1185,6 @@ export default function ExpensesIndex({
                                     'Uncategorised'
                                 }
                                 partyIcon={ReceiptText}
-                                contextLabel="Branch"
-                                contextValue={
-                                    viewing.branch
-                                        ? `${viewing.branch.name} (${viewing.branch.code})`
-                                        : undefined
-                                }
-                                contextIcon={Building2}
                                 meta={[
                                     {
                                         icon: CalendarDays,

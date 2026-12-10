@@ -12,7 +12,7 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import AppLayout from '@/layouts/app-layout';
 import { type BreadcrumbItem } from '@/types';
-import { Head, router, usePage } from '@inertiajs/react';
+import { Head, router } from '@inertiajs/react';
 import axios from 'axios';
 import {
     BadgeCheck,
@@ -35,8 +35,6 @@ interface ClaimRow {
     claim_number: string;
     type: 'repair' | 'replacement';
     status: 'in_repair' | 'resolved' | 'rejected';
-    branch: string | null;
-    branch_code: string | null;
     customer: string | null;
     product: string | null;
     sku: string | null;
@@ -49,19 +47,12 @@ interface ClaimRow {
     notes: string | null;
 }
 
-interface BranchOption {
-    id: number;
-    name: string;
-    code: string | null;
-}
-
 interface UnitInfo {
     id: number;
     serial_no: string;
     status: string;
     product: string | null;
     sku: string | null;
-    branch: string | null;
     customer: string | null;
     receipt_number: string | null;
     sold_at: string | null;
@@ -82,11 +73,9 @@ interface LookupResult {
 interface Props {
     claims: ClaimRow[];
     stats: { in_repair: number; resolved: number; replaced: number };
-    branches: BranchOption[];
     filters: {
         search: string | null;
         status: string | null;
-        branch_id: number | null;
     };
 }
 
@@ -105,26 +94,7 @@ const statusTone: Record<ClaimRow['status'], string> = {
         'bg-rose-100 text-rose-800 dark:bg-rose-500/15 dark:text-rose-300',
 };
 
-export default function WarrantyIndex({
-    claims,
-    stats,
-    branches,
-    filters,
-}: Props) {
-    const { props } = usePage<{
-        auth: {
-            user?: { branch_id?: number | null; is_global_user?: boolean };
-        };
-    }>();
-    const isGlobal = Boolean(props.auth?.user?.is_global_user);
-
-    const [branchId, setBranchId] = useState(
-        filters.branch_id
-            ? String(filters.branch_id)
-            : isGlobal
-              ? ''
-              : String(props.auth?.user?.branch_id ?? ''),
-    );
+export default function WarrantyIndex({ claims, stats, filters }: Props) {
     const [search, setSearch] = useState('');
     const [serial, setSerial] = useState('');
     const [lookup, setLookup] = useState<LookupResult | null>(null);
@@ -154,7 +124,6 @@ export default function WarrantyIndex({
             const response = await axios.get(route('warranty.lookup'), {
                 params: {
                     serial: serial.trim(),
-                    branch_id: branchId || undefined,
                 },
             });
             setLookup(response.data as LookupResult);
@@ -233,15 +202,10 @@ export default function WarrantyIndex({
         );
     };
 
-    const applyFilters = (next: {
-        branch_id?: string;
-        status?: string;
-        search?: string;
-    }) => {
+    const applyFilters = (next: { status?: string; search?: string }) => {
         router.get(
             route('warranty.index'),
             {
-                branch_id: next.branch_id ?? (branchId || undefined),
                 status: next.status ?? filters.status ?? undefined,
                 search: next.search ?? filters.search ?? undefined,
             },
@@ -305,30 +269,7 @@ export default function WarrantyIndex({
                             </h2>
                         </div>
 
-                        <div className="mt-3 grid gap-2 sm:grid-cols-[160px_minmax(0,1fr)_auto]">
-                            {isGlobal && (
-                                <Select
-                                    value={branchId}
-                                    onValueChange={(value) => {
-                                        setBranchId(value);
-                                        setLookup(null);
-                                    }}
-                                >
-                                    <SelectTrigger className="h-[38px] w-full text-[12px]">
-                                        <SelectValue placeholder="All branches" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {branches.map((branch) => (
-                                            <SelectItem
-                                                key={branch.id}
-                                                value={String(branch.id)}
-                                            >
-                                                {branch.name}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            )}
+                        <div className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
                             <Input
                                 value={serial}
                                 onChange={(event) =>
@@ -522,7 +463,7 @@ export default function WarrantyIndex({
                                                         <p className="mt-1 text-[11px] text-rose-600">
                                                             No in-stock units of
                                                             this product at the
-                                                            branch.
+                                                            store.
                                                         </p>
                                                     )}
                                                 </div>

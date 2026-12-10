@@ -15,7 +15,6 @@ class ActivityLog extends Model
 {
     protected $fillable = [
         'user_id',
-        'branch_id',
         'event',
         'auditable_type',
         'auditable_id',
@@ -33,10 +32,13 @@ class ActivityLog extends Model
         $excluded = method_exists($model, 'activityExcluded') ? $model->activityExcluded() : [];
 
         // "created" fires before Eloquent syncs getChanges(), so read the
-        // attributes directly; updates only need the dirty set.
+        // attributes directly; updates only need the dirty set. Timestamps are
+        // noise: a password-only update must not leave an updated_at entry.
         $changes = match ($event) {
             'created' => collect($model->getAttributes())->except($excluded)->all(),
-            'updated' => collect($model->getChanges())->except($excluded)->all(),
+            'updated' => collect($model->getChanges())
+                ->except([...$excluded, 'updated_at', 'created_at'])
+                ->all(),
             default => null,
         };
 
@@ -46,7 +48,6 @@ class ActivityLog extends Model
 
         static::create([
             'user_id' => Auth::id(),
-            'branch_id' => $model->getAttribute('branch_id'),
             'event' => $event,
             'auditable_type' => $model::class,
             'auditable_id' => $model->getKey(),
@@ -57,18 +58,10 @@ class ActivityLog extends Model
     }
 
     /**
-     * @return BelongsTo<\App\Models\User, $this>
+     * @return BelongsTo<User, $this>
      */
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
-    }
-
-    /**
-     * @return BelongsTo<\App\Models\Branch, $this>
-     */
-    public function branch(): BelongsTo
-    {
-        return $this->belongsTo(Branch::class);
     }
 }

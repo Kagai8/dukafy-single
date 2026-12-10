@@ -10,11 +10,6 @@ const columns: TableColumn[] = [
         className: 'w-[150px]',
     },
     {
-        label: 'Branch',
-        key: 'branch_name',
-        className: 'hidden w-[110px] lg:table-cell',
-    },
-    {
         label: 'Movement',
         key: 'movement_label',
         type: 'badge',

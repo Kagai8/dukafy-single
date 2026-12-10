@@ -2,8 +2,8 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\BranchPaymentSetting;
 use App\Models\CardTransaction;
+use App\Models\CompanySetting;
 use App\Models\Customer;
 use App\Models\CustomerDebt;
 use App\Models\DebtAllocation;
@@ -12,6 +12,7 @@ use App\Models\Invoice;
 use App\Models\ManualTransaction;
 use App\Models\MpesaTransaction;
 use App\Models\Payment;
+use App\Models\PaymentSetting;
 use App\Models\PaymentToCustomer;
 use App\Models\PosSale;
 use App\Models\Sale;
@@ -27,6 +28,9 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
+use Maatwebsite\Excel\Concerns\FromCollection;
+use Maatwebsite\Excel\Concerns\ShouldAutoSize;
+use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Facades\Excel;
 
 class DebtController extends Controller
@@ -39,18 +43,14 @@ class DebtController extends Controller
         $search = $request->input('search');
         $perPage = (int) ($request->input('perPage', 10));
 
-        $branchId = Auth::user()->isGlobal() ? null : Auth::user()->branch_id;
-
         // 🟢 1. STATS LOGIC (Using CustomerDebt Model)
         // Total amount owed across all active debt records
-        $totalOutstanding = \App\Models\CustomerDebt::where('status', 'active')
-            ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
+        $totalOutstanding = CustomerDebt::where('status', 'active')
             ->sum('balance');
 
         // Count unique customers who actually owe money
-        $debtorsCount = \App\Models\Customer::whereHas('debts', function ($q) use ($branchId) {
-            $q->where('status', 'active')->where('balance', '>', 0)
-                ->when($branchId, fn ($qq) => $qq->where('branch_id', $branchId));
+        $debtorsCount = Customer::whereHas('debts', function ($q) {
+            $q->where('status', 'active')->where('balance', '>', 0);
         })->count();
 
         // Average Debt
@@ -63,15 +63,13 @@ class DebtController extends Controller
         ];
         // 🟢 END STATS
 
-        $query = \App\Models\Customer::query()
-            ->withSum(['debts as total_debt' => function ($q) use ($branchId) {
-                $q->where('status', 'active')
-                    ->when($branchId, fn ($qq) => $qq->where('branch_id', $branchId));
+        $query = Customer::query()
+            ->withSum(['debts as total_debt' => function ($q) {
+                $q->where('status', 'active');
             }], 'balance')
-            ->whereHas('debts', function ($q) use ($branchId) {
+            ->whereHas('debts', function ($q) {
                 $q->where('status', 'active')
-                    ->where('balance', '>', 0)
-                    ->when($branchId, fn ($qq) => $qq->where('branch_id', $branchId));
+                    ->where('balance', '>', 0);
             });
 
         if ($search) {
@@ -83,7 +81,7 @@ class DebtController extends Controller
 
         $query->orderByDesc('total_debt');
 
-        $totalCount = \App\Models\Customer::count();
+        $totalCount = Customer::count();
         $filteredCount = $query->count();
 
         $debtors = $query->paginate($perPage)->withQueryString()->through(function (Customer $customer) {
@@ -113,11 +111,8 @@ class DebtController extends Controller
      */
     public function show(Customer $customer)
     {
-        $branchId = Auth::user()->isGlobal() ? null : Auth::user()->branch_id;
-
         $debts = $customer->debts()
             ->where('status', 'active')
-            ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
             ->with('source')
             ->orderBy('due_date', 'asc')
             ->get()
@@ -209,7 +204,7 @@ class DebtController extends Controller
             }
 
             foreach ($tenderLines as $line) {
-                BranchPaymentSetting::assertEnabled((int) $user->branch_id, $line['method']);
+                PaymentSetting::assertEnabled($line['method']);
             }
 
             // 1. Lock the customer's open debts so two tills cannot spend the
@@ -217,7 +212,6 @@ class DebtController extends Controller
             $query = CustomerDebt::where('customer_id', $validated['customer_id'])
                 ->where('status', 'active')
                 ->where('balance', '>', 0)
-                ->when(! $user->isGlobal(), fn ($q) => $q->where('branch_id', $user->branch_id))
                 ->lockForUpdate();
 
             if (! empty($validated['selected_debt_ids'])) {
@@ -235,7 +229,6 @@ class DebtController extends Controller
             // 2. Create the receipt up front, then allocate and correct the
             // applied amount once we know how much of it settled real debts.
             $repayment = DebtRepayment::create([
-                'branch_id' => $user->branch_id,
                 'user_id' => $user->id,
                 'customer_id' => $validated['customer_id'],
                 'receipt_number' => 'RPY-'.strtoupper(Str::random(8)),
@@ -294,7 +287,6 @@ class DebtController extends Controller
             // 4. Handle overpayment (change)
             if ($remainingMoney > 0) {
                 PaymentToCustomer::create([
-                    'branch_id' => $user->branch_id,
                     'user_id' => $user->id,
                     'customer_id' => $validated['customer_id'],
                     'amount' => $remainingMoney,
@@ -307,11 +299,10 @@ class DebtController extends Controller
 
             DB::commit();
             Log::info('DebtRepayment: Transaction Committed Successfully.');
-            // 🟢 NOTIFY BRANCH (Debt Cleared/Paid)
-            $customerName = \App\Models\Customer::find($validated['customer_id'])->name ?? 'Customer';
+            // 🟢 NOTIFY STAFF (Debt Cleared/Paid)
+            $customerName = Customer::find($validated['customer_id'])->name ?? 'Customer';
 
-            $this->notifyBranch(
-                $user->branch_id,
+            $this->notifyAllStaff(
                 'Debt Repayment Received',
                 "{$customerName} paid ".number_format($amountPaid).' towards their debt.',
                 route('debts.show', $validated['customer_id']) // Link to the customer statement
@@ -393,7 +384,6 @@ class DebtController extends Controller
             // Claim the confirmed Daraja receipt so the same M-Pesa payment
             // cannot also settle a POS sale or another debt.
             $childModel = MpesaTransaction::claimConfirmed(
-                (int) $repayment->branch_id,
                 $reference,
                 $tendered,
             );
@@ -419,7 +409,7 @@ class DebtController extends Controller
                 'notes' => 'Debt Repayment',
             ]);
         } elseif ($method === 'card') {
-            $claimed = PesapalGateway::claim((int) $repayment->branch_id, $reference, $tendered);
+            $claimed = PesapalGateway::claim($reference, $tendered);
 
             if (($line['gateway'] ?? null) === PesapalGateway::PROVIDER && ! $claimed) {
                 throw new \RuntimeException('This card payment is not confirmed by Pesapal yet. Finish it on the card page, or record the card manually.');
@@ -437,7 +427,6 @@ class DebtController extends Controller
         }
 
         $payment = Payment::create([
-            'branch_id' => $repayment->branch_id,
             'user_id' => $repayment->user_id,
             'payment_group_id' => $groupId,
             'payable_type' => DebtRepayment::class,
@@ -468,18 +457,13 @@ class DebtController extends Controller
         }
 
         // 1. Context
-        $company = \App\Models\CompanySetting::where('is_default', true)->first();
-        $branch = \Illuminate\Support\Facades\Auth::user()->branch ?? \App\Models\Branch::first();
-        $branchId = Auth::user()->isGlobal() ? null : Auth::user()->branch_id;
+        $company = CompanySetting::active();
 
         // 2. Data with Eager Loading
-        $debtors = \App\Models\Customer::whereIn('id', $idArray)
-            ->with('branch:id,name') // 🟢 LOAD STORE RELATIONSHIP
-            ->withSum(['debts' => fn ($q) => $q->where('status', 'active')
-                ->when($branchId, fn ($qq) => $qq->where('branch_id', $branchId))], 'balance')
-            ->whereHas('debts', function ($q) use ($branchId) {
-                $q->where('status', 'active')->where('balance', '>', 0)
-                    ->when($branchId, fn ($qq) => $qq->where('branch_id', $branchId));
+        $debtors = Customer::whereIn('id', $idArray)
+            ->withSum(['debts' => fn ($q) => $q->where('status', 'active')], 'balance')
+            ->whereHas('debts', function ($q) {
+                $q->where('status', 'active')->where('balance', '>', 0);
             })
             ->get()
             ->sortByDesc('debts_sum_balance');
@@ -495,7 +479,7 @@ class DebtController extends Controller
             'avg_debt' => $avgDebt,
         ];
 
-        $pdf = Pdf::loadView('debts.list-pdf', compact('debtors', 'branch', 'company', 'stats'))
+        $pdf = Pdf::loadView('debts.list-pdf', compact('debtors', 'company', 'stats'))
             ->setPaper('a4', 'portrait');
 
         return $pdf->download('Debtors_List.pdf');
@@ -510,19 +494,15 @@ class DebtController extends Controller
             return back()->with('error', 'No records selected.');
         }
 
-        $branchId = Auth::user()->isGlobal() ? null : Auth::user()->branch_id;
-
-        $debtors = \App\Models\Customer::whereIn('id', $idArray) // <--- FILTER HERE
-            ->withSum(['debts' => fn ($q) => $q->where('status', 'active')
-                ->when($branchId, fn ($qq) => $qq->where('branch_id', $branchId))], 'balance')
-            ->whereHas('debts', function ($q) use ($branchId) {
-                $q->where('status', 'active')->where('balance', '>', 0)
-                    ->when($branchId, fn ($qq) => $qq->where('branch_id', $branchId));
+        $debtors = Customer::whereIn('id', $idArray) // <--- FILTER HERE
+            ->withSum(['debts' => fn ($q) => $q->where('status', 'active')], 'balance')
+            ->whereHas('debts', function ($q) {
+                $q->where('status', 'active')->where('balance', '>', 0);
             })
             ->get()
             ->sortByDesc('debts_sum_balance');
 
-        return Excel::download(new class($debtors) implements \Maatwebsite\Excel\Concerns\FromCollection, \Maatwebsite\Excel\Concerns\ShouldAutoSize, \Maatwebsite\Excel\Concerns\WithHeadings
+        return Excel::download(new class($debtors) implements FromCollection, ShouldAutoSize, WithHeadings
         {
             protected $debtors;
 
@@ -536,7 +516,6 @@ class DebtController extends Controller
                 return $this->debtors->map(fn ($c) => [
                     $c->name,
                     $c->phone ?? $c->number ?? '-',
-                    $c->branch->name ?? 'Global',
                     (float) $c->credit_limit,
                     (float) $c->debts_sum_balance,
                     $c->credit_limit > 0
@@ -547,7 +526,7 @@ class DebtController extends Controller
 
             public function headings(): array
             {
-                return ['Customer Name', 'Phone', 'Branch/Group', 'Credit Limit', 'Total Outstanding', 'Limit Usage'];
+                return ['Customer Name', 'Phone', 'Credit Limit', 'Total Outstanding', 'Limit Usage'];
             }
         }, 'Debtors_List.xlsx');
     }
@@ -555,16 +534,13 @@ class DebtController extends Controller
     public function exportStatementPdf(Customer $customer)
     {
         // 🟢 1. FETCH STORE CONTEXT (For the PDF Header)
-        // Uses the logged-in user's branch, or the first branch in DB as fallback
-        $branch = Auth::user()->branch ?? \App\Models\Branch::first();
+        // Uses the store identity printed on every document.
+        $company = CompanySetting::active();
 
         // 🟢 2. FETCH DEBTS
         // We get all debts (Active & Settled) to show full history,
         // or you can add ->where('status', 'active') if you only want outstanding ones.
-        $branchId = Auth::user()->isGlobal() ? null : Auth::user()->branch_id;
-
         $debts = $customer->debts()
-            ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
             ->with('source') // Loads the Invoice or Opening Balance source
             ->orderBy('created_at', 'asc')
             ->get();
@@ -579,7 +555,7 @@ class DebtController extends Controller
             'due' => $totalDue,
         ];
 
-        $pdf = Pdf::loadView('debts.statement-pdf', compact('customer', 'debts', 'branch', 'summary'))
+        $pdf = Pdf::loadView('debts.statement-pdf', compact('customer', 'debts', 'company', 'summary'))
             ->setPaper('a4', 'portrait');
 
         return $pdf->stream("Statement_{$customer->name}_{{ now()->format('Ymd') }}.pdf");

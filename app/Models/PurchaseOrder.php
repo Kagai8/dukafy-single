@@ -2,11 +2,12 @@
 
 namespace App\Models;
 
-use App\Models\Scopes\BranchScope;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Carbon;
 
 /**
  * App\Models\PurchaseOrder
@@ -15,34 +16,32 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  *
  * @property int $id
  * @property int $supplier_id
- * @property int $branch_id
  * @property string $po_number
  * @property float $total_amount
- * @property \Illuminate\Support\Carbon|null $expected_delivery_date
+ * @property Carbon|null $expected_delivery_date
  * @property string|null $notes
  * @property string $status
  * @property int $requested_by_id
- * @property \Illuminate\Support\Carbon $requested_at
+ * @property Carbon $requested_at
  * @property int|null $approved_by_id
- * @property \Illuminate\Support\Carbon|null $approved_at
+ * @property Carbon|null $approved_at
  * @property string|null $approval_notes
  * @property int|null $received_by_id
- * @property \Illuminate\Support\Carbon|null $received_at
+ * @property Carbon|null $received_at
  * @property int|null $cancelled_by_id
- * @property \Illuminate\Support\Carbon|null $cancelled_at
- * @property \Illuminate\Support\Carbon|null $created_at
- * @property \Illuminate\Support\Carbon|null $updated_at
- * @property \Illuminate\Support\Carbon|null $deleted_at
+ * @property Carbon|null $cancelled_at
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
+ * @property Carbon|null $deleted_at
  * @property int $user_id
- * @property \Illuminate\Support\Carbon $order_date
- * @property-read \App\Models\Branch|null $branch
- * @property-read \App\Models\Supplier|null $supplier
- * @property-read \App\Models\User|null $approvedBy
- * @property-read \App\Models\User|null $cancelledBy
- * @property-read \App\Models\User|null $receivedBy
- * @property-read \App\Models\User|null $requestedBy
- * @property-read \App\Models\User|null $user
- * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\PurchaseOrderItem> $items
+ * @property Carbon $order_date
+ * @property-read Supplier|null $supplier
+ * @property-read User|null $approvedBy
+ * @property-read User|null $cancelledBy
+ * @property-read User|null $receivedBy
+ * @property-read User|null $requestedBy
+ * @property-read User|null $user
+ * @property-read Collection<int, PurchaseOrderItem> $items
  *
  * @method static \Illuminate\Database\Eloquent\Builder<static> newModelQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static> newQuery()
@@ -65,7 +64,6 @@ class PurchaseOrder extends Model
     protected $fillable = [
         // Core Fields
         'supplier_id',
-        'branch_id',
         'supplier_delivery_schedule_id',
         'user_id', // Creator
         'po_number',
@@ -113,8 +111,6 @@ class PurchaseOrder extends Model
 
     protected static function booted()
     {
-        static::addGlobalScope(new BranchScope);
-
         // The column's DB default (CURRENT_TIMESTAMP) is UTC while the app runs
         // in APP_TIMEZONE; write it in app time so log windows and ordering
         // match every other Eloquent timestamp.
@@ -124,8 +120,8 @@ class PurchaseOrder extends Model
     }
 
     /**
-     * Next free PO number for the year, ignoring branch scope and soft deletes
-     * so a deleted order's number is never reissued.
+     * Next free PO number for the year, ignoring soft deletes so a deleted
+     * order's number is never reissued.
      */
     public static function nextNumber(?string $year = null): string
     {
@@ -143,18 +139,18 @@ class PurchaseOrder extends Model
     }
 
     /**
-     * Shop (non-warehouse) branches must get a manager's sign-off before the
-     * order reaches the supplier; warehouse branches order directly.
+     * Shop-style stores must get a manager's sign-off before the order reaches
+     * the supplier; warehouse-enabled stores order directly.
      */
     public function requiresApproval(): bool
     {
-        return $this->branch !== null && ! $this->branch->isWarehouse();
+        return ! CompanySetting::moduleOn(CompanySetting::MODULE_WAREHOUSING);
     }
 
     // --- RELATIONSHIPS ---
 
     /**
-     * @return HasMany<\App\Models\PurchaseOrderItem, $this>
+     * @return HasMany<PurchaseOrderItem, $this>
      */
     public function items(): HasMany
     {
@@ -162,7 +158,7 @@ class PurchaseOrder extends Model
     }
 
     /**
-     * @return BelongsTo<\App\Models\Supplier, $this>
+     * @return BelongsTo<Supplier, $this>
      */
     public function supplier(): BelongsTo
     {
@@ -178,15 +174,7 @@ class PurchaseOrder extends Model
     }
 
     /**
-     * @return BelongsTo<\App\Models\Branch, $this>
-     */
-    public function branch(): BelongsTo
-    {
-        return $this->belongsTo(Branch::class);
-    }
-
-    /**
-     * @return BelongsTo<\App\Models\User, $this>
+     * @return BelongsTo<User, $this>
      */
     public function user(): BelongsTo
     {
@@ -196,7 +184,7 @@ class PurchaseOrder extends Model
     // 🟢 AUDIT RELATIONSHIPS (Needed for "Approved By" column in table)
 
     /**
-     * @return BelongsTo<\App\Models\User, $this>
+     * @return BelongsTo<User, $this>
      */
     public function requestedBy(): BelongsTo
     {
@@ -204,7 +192,7 @@ class PurchaseOrder extends Model
     }
 
     /**
-     * @return BelongsTo<\App\Models\User, $this>
+     * @return BelongsTo<User, $this>
      */
     public function approvedBy(): BelongsTo
     {
@@ -212,7 +200,7 @@ class PurchaseOrder extends Model
     }
 
     /**
-     * @return BelongsTo<\App\Models\User, $this>
+     * @return BelongsTo<User, $this>
      */
     public function receivedBy(): BelongsTo
     {
@@ -220,7 +208,7 @@ class PurchaseOrder extends Model
     }
 
     /**
-     * @return BelongsTo<\App\Models\User, $this>
+     * @return BelongsTo<User, $this>
      */
     public function cancelledBy(): BelongsTo
     {

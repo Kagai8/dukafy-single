@@ -17,16 +17,16 @@ class CycleCountFoundationTest extends QaTestCase
     public function test_cycle_count_movement_posts_in_both_directions_under_its_own_label(): void
     {
         $this->actingAs($this->admin);
-        $this->stockAt($this->productA, $this->warehouse, 40);
+        $this->stockAt($this->productA, 40);
 
-        StockLedger::post($this->productA->id, $this->warehouse->id, -4, StockLedger::CYCLE_COUNT);
+        StockLedger::post($this->productA->id, -4, StockLedger::CYCLE_COUNT);
 
-        $this->assertSame(36, $this->qty($this->productA, $this->warehouse));
+        $this->assertSame(36, $this->qty($this->productA));
         $this->assertSame('Cycle count', StockLedger::label(StockLedger::CYCLE_COUNT));
 
-        StockLedger::post($this->productA->id, $this->warehouse->id, 6, StockLedger::CYCLE_COUNT);
+        StockLedger::post($this->productA->id, 6, StockLedger::CYCLE_COUNT);
 
-        $this->assertSame(42, $this->qty($this->productA, $this->warehouse));
+        $this->assertSame(42, $this->qty($this->productA));
         $this->assertSame(
             2,
             StockAdjustment::where('movement_type', StockLedger::CYCLE_COUNT)->count(),
@@ -39,7 +39,6 @@ class CycleCountFoundationTest extends QaTestCase
 
         $manual = StockAdjustment::create([
             'product_id' => $this->productA->id,
-            'branch_id' => $this->warehouse->id,
             'user_id' => $this->admin->id,
             'type' => 'out',
             'movement_type' => StockLedger::ADJUSTMENT,
@@ -50,7 +49,6 @@ class CycleCountFoundationTest extends QaTestCase
 
         StockAdjustment::create([
             'product_id' => $this->productB->id,
-            'branch_id' => $this->warehouse->id,
             'user_id' => $this->admin->id,
             'type' => 'out',
             'movement_type' => StockLedger::CYCLE_COUNT,
@@ -72,7 +70,6 @@ class CycleCountFoundationTest extends QaTestCase
         $this->actingAs($this->admin);
 
         $session = StockCountSession::create([
-            'branch_id' => $this->warehouse->id,
             'scope' => StockCountSession::SCOPE_PRODUCT,
             'status' => StockCountSession::STATUS_OPEN,
             'created_by_id' => $this->admin->id,

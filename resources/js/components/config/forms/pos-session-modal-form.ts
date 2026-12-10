@@ -53,15 +53,6 @@ export const PosSessionFormConfig = {
                     disabled: true,
                 },
                 {
-                    id: 'branch',
-                    key: 'branch_name',
-                    name: 'branch_name',
-                    label: 'Branch',
-                    type: 'text',
-                    colSpan: 1,
-                    disabled: true,
-                },
-                {
                     id: 'start',
                     key: 'start_time',
                     name: 'start_time',

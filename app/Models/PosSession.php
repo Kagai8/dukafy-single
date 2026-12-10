@@ -2,10 +2,11 @@
 
 namespace App\Models;
 
-use App\Models\Scopes\BranchScope;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 
 /**
@@ -14,20 +15,18 @@ use Illuminate\Support\Facades\Auth;
  * QA-GENERATED: generated from the live schema. Re-run the generator after a migration.
  *
  * @property int $id
- * @property int $branch_id
  * @property int $user_id
- * @property \Illuminate\Support\Carbon $start_time
- * @property \Illuminate\Support\Carbon|null $end_time
+ * @property Carbon $start_time
+ * @property Carbon|null $end_time
  * @property float $opening_cash
  * @property float|null $closing_cash
  * @property float|null $cash_difference
  * @property string $status
  * @property string|null $notes
- * @property \Illuminate\Support\Carbon|null $created_at
- * @property \Illuminate\Support\Carbon|null $updated_at
- * @property-read \App\Models\Branch|null $branch
- * @property-read \App\Models\User|null $user
- * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\PosSale> $sales
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
+ * @property-read User|null $user
+ * @property-read Collection<int, PosSale> $sales
  *
  * @method static \Illuminate\Database\Eloquent\Builder<static> newModelQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static> newQuery()
@@ -47,7 +46,7 @@ use Illuminate\Support\Facades\Auth;
 class PosSession extends Model
 {
     protected $fillable = [
-        'branch_id', 'user_id',
+        'user_id',
         'start_time', 'end_time',
         'opening_cash', 'closing_cash', 'cash_difference',
         'status', 'notes',
@@ -61,21 +60,17 @@ class PosSession extends Model
         'cash_difference' => 'decimal:2',
     ];
 
-    // Enforce Branch Security
     protected static function booted()
     {
-        static::addGlobalScope(new BranchScope);
-
         static::creating(function ($model) {
             if (Auth::check()) {
-                $model->branch_id = Auth::user()->branch_id;
                 $model->user_id = Auth::id();
             }
         });
     }
 
     /**
-     * @return HasMany<\App\Models\PosSale, $this>
+     * @return HasMany<PosSale, $this>
      */
     public function sales(): HasMany
     {
@@ -83,18 +78,10 @@ class PosSession extends Model
     }
 
     /**
-     * @return BelongsTo<\App\Models\User, $this>
+     * @return BelongsTo<User, $this>
      */
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
-    }
-
-    /**
-     * @return BelongsTo<\App\Models\Branch, $this>
-     */
-    public function branch(): BelongsTo
-    {
-        return $this->belongsTo(Branch::class);
     }
 }

@@ -6,6 +6,7 @@ use App\Models\Concerns\LogsActivity;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
+use Illuminate\Support\Carbon;
 
 /**
  * App\Models\CustomerDebt
@@ -18,11 +19,11 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
  * @property int $source_id
  * @property float $principal_amount
  * @property float $balance
- * @property \Illuminate\Support\Carbon|null $due_date
+ * @property Carbon|null $due_date
  * @property string $status
- * @property \Illuminate\Support\Carbon|null $created_at
- * @property \Illuminate\Support\Carbon|null $updated_at
- * @property-read \App\Models\Customer|null $customer
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
+ * @property-read Customer|null $customer
  *
  * @method static \Illuminate\Database\Eloquent\Builder<static> newModelQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static> newQuery()
@@ -39,7 +40,6 @@ class CustomerDebt extends Model
 
     protected $fillable = [
         'customer_id',
-        'branch_id',
         'user_id',
         'source_type', // e.g. Invoice
         'source_id',
@@ -61,7 +61,7 @@ class CustomerDebt extends Model
     ];
 
     /**
-     * @return BelongsTo<\App\Models\Customer, $this>
+     * @return BelongsTo<Customer, $this>
      */
     public function customer(): BelongsTo
     {
@@ -69,7 +69,7 @@ class CustomerDebt extends Model
     }
 
     /**
-     * @return MorphTo<\Illuminate\Database\Eloquent\Model, $this>
+     * @return MorphTo<Model, $this>
      */
     /**
      * What created this debt? (Usually an Invoice)

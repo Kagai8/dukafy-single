@@ -1,11 +1,5 @@
 import { StatusPill } from '@/components/ui/status-pill';
-import {
-    Building2,
-    KeyRound,
-    Mail,
-    ShieldCheck,
-    UserCheck,
-} from 'lucide-react';
+import { KeyRound, Mail, ShieldCheck, UserCheck } from 'lucide-react';
 import type { ElementType } from 'react';
 
 export interface UserProfile {
@@ -13,7 +7,6 @@ export interface UserProfile {
     name: string;
     email: string;
     role_name: string;
-    branch_name: string;
     warehouse_console: boolean;
     email_verified_at: string | null;
     two_factor_confirmed?: boolean;
@@ -64,11 +57,6 @@ export function UserSummary({ user }: { user: UserProfile }) {
                     icon={ShieldCheck}
                     label="Role"
                     value={user.role_name}
-                />
-                <Detail
-                    icon={Building2}
-                    label="Branch"
-                    value={user.branch_name}
                 />
                 <Detail
                     icon={UserCheck}

@@ -5,7 +5,6 @@ export interface SaleRecordData {
     reference_no: string;
     created_at_formatted: string;
     customer_name: string;
-    branch_name: string;
     user_name: string;
     source_type_label: string;
     total_amount: number;
@@ -33,8 +32,6 @@ export function SaleRecord({ sale }: { sale: SaleRecordData }) {
             amountCaption="Sale total"
             partyLabel="Customer"
             partyName={sale.customer_name}
-            contextLabel="Sold at"
-            contextValue={sale.branch_name}
             meta={[
                 {
                     icon: CalendarDays,

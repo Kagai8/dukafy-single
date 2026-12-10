@@ -14,6 +14,14 @@ interface PosPaymentModalProps {
     cartData: any[];
     initialMethod?: 'cash' | 'mpesa' | 'card' | 'split';
     initialTendered?: number;
+    delivery?: {
+        enabled: boolean;
+        address: string;
+        contactName: string;
+        contactPhone: string;
+        scheduledFor: string;
+    };
+    onSaleCompleted?: () => void;
 }
 
 export default function PosPaymentModal({
@@ -24,6 +32,8 @@ export default function PosPaymentModal({
     cartData,
     initialMethod,
     initialTendered,
+    delivery,
+    onSaleCompleted,
 }: PosPaymentModalProps) {
     const [processing, setProcessing] = useState(false);
 
@@ -103,6 +113,11 @@ export default function PosPaymentModal({
                     return;
                 }
 
+                if (delivery?.enabled && !delivery.address.trim()) {
+                    toast.error('Add the delivery address before completing.');
+                    return;
+                }
+
                 setProcessing(true);
                 idempotencyKey.current ??=
                     typeof crypto !== 'undefined' && 'randomUUID' in crypto
@@ -116,6 +131,15 @@ export default function PosPaymentModal({
                         cart: cartData,
                         status: 'completed',
                         idempotency_key: idempotencyKey.current,
+                        delivery: delivery?.enabled
+                            ? {
+                                  requested: true,
+                                  address: delivery.address,
+                                  contact_name: delivery.contactName || null,
+                                  contact_phone: delivery.contactPhone || null,
+                                  scheduled_for: delivery.scheduledFor || null,
+                              }
+                            : undefined,
                         payments: payments.map((payment) => ({
                             amount: payment.amount,
                             method: payment.method,
@@ -133,6 +157,7 @@ export default function PosPaymentModal({
                         onSuccess: () => {
                             setProcessing(false);
                             idempotencyKey.current = null;
+                            onSaleCompleted?.();
                             onClose();
                         },
                         onError: (errors) => {

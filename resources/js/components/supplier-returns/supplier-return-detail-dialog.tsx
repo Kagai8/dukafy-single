@@ -91,12 +91,8 @@ export function SupplierReturnDetailDialog({
                                         {record.return_number}
                                     </DialogTitle>
                                     <DialogDescription className="mt-1 text-[12px] text-muted-foreground">
-                                        {record.return_date ?? '—'} ·{' '}
-                                        {record.branch ?? 'Branch'}
-                                        {record.branch_code
-                                            ? ` (${record.branch_code})`
-                                            : ''}{' '}
-                                        · by {record.processed_by ?? '—'}
+                                        {record.return_date ?? '—'} · by{' '}
+                                        {record.processed_by ?? '—'}
                                     </DialogDescription>
                                 </div>
                                 <StatusPill

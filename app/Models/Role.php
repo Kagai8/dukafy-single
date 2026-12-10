@@ -3,7 +3,9 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
-use Illuminate\Database\Eloquent\Relations\BelongsToMany; // 🟢 NEW: Import Spatie's Role
+use Illuminate\Database\Eloquent\Model; // 🟢 NEW: Import Spatie's Role
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Support\Carbon;
 use Spatie\Permission\Models\Role as SpatieRole;
 
 // 🟢 SWITCH: Extend SpatieRole instead of Model
@@ -17,10 +19,10 @@ use Spatie\Permission\Models\Role as SpatieRole;
  * @property string|null $label
  * @property string $guard_name
  * @property bool $is_active
- * @property bool $all_branch_access
+ * @property bool $full_store_access
  * @property string|null $description
- * @property \Illuminate\Support\Carbon|null $created_at
- * @property \Illuminate\Support\Carbon|null $updated_at
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
  * @property int|null $team_id
  *
  * @method static \Illuminate\Database\Eloquent\Builder<static> newModelQuery()
@@ -56,7 +58,7 @@ class Role extends SpatieRole
         'description',
         'is_active',
         'guard_name', // Required by Spatie (default: 'web')
-        'all_branch_access', // New field for all branch access
+        'full_store_access', // Role-level access to the whole store
     ];
 
     /**
@@ -66,12 +68,12 @@ class Role extends SpatieRole
      */
     protected $casts = [
         'is_active' => 'boolean',
-        'all_branch_access' => 'boolean',
+        'full_store_access' => 'boolean',
     ];
 
     // 🟢 FIX: Change return type to BelongsToMany
     /**
-     * @return BelongsToMany<\Illuminate\Database\Eloquent\Model, $this>
+     * @return BelongsToMany<Model, $this>
      */
     public function users(): BelongsToMany
     {

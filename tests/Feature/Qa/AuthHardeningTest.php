@@ -6,24 +6,26 @@ use App\Models\Role;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use Inertia\Testing\AssertableInertia as Assert;
 use Spatie\Permission\PermissionRegistrar;
 
 /**
  * QA: registration is closed, deactivated accounts lose access immediately,
- * 2FA internals never serialise, and branch managers cannot escalate past
- * the users/roles they are allowed to hand out.
+ * 2FA internals never serialise, and managers cannot escalate past the
+ * users/roles they are allowed to hand out.
  */
 class AuthHardeningTest extends QaTestCase
 {
-    private function makeUser(string $email, ?int $branchId = null, bool $active = true): User
+    private function makeUser(string $email, bool $active = true): User
     {
-        return User::factory()->create([
+        $user = User::factory()->create([
             'name' => Str::title(Str::before($email, '@')),
             'email' => $email,
-            'branch_id' => $branchId,
-            'is_active' => $active,
         ]);
+
+        // is_active is not mass assignable, so a deactivated fixture is forced.
+        $user->forceFill(['is_active' => $active])->save();
+
+        return $user->fresh();
     }
 
     private function makeManagerRole(): Role
@@ -33,7 +35,7 @@ class AuthHardeningTest extends QaTestCase
             'name' => 'qa-manager',
             'guard_name' => 'web',
             'is_active' => true,
-            'all_branch_access' => false,
+            'full_store_access' => false,
         ]);
 
         $role->syncPermissions(['access-users', 'access-roles']);
@@ -44,7 +46,7 @@ class AuthHardeningTest extends QaTestCase
 
     private function manager(): User
     {
-        $manager = $this->makeUser('manager@example.test', $this->branch->id);
+        $manager = $this->makeUser('manager@example.test');
         $manager->assignRole($this->makeManagerRole());
         app(PermissionRegistrar::class)->forgetCachedPermissions();
 
@@ -66,7 +68,7 @@ class AuthHardeningTest extends QaTestCase
 
     public function test_deactivated_account_cannot_log_in(): void
     {
-        $this->makeUser('inactive@example.test', $this->branch->id, active: false);
+        $this->makeUser('inactive@example.test', active: false);
 
         $this->post('/login', [
             'email' => 'inactive@example.test',
@@ -78,7 +80,7 @@ class AuthHardeningTest extends QaTestCase
 
     public function test_deactivated_session_is_dropped_on_the_next_request(): void
     {
-        $user = $this->makeUser('deactivated-later@example.test', $this->branch->id);
+        $user = $this->makeUser('deactivated-later@example.test');
 
         $this->actingAs($user)->get('/dashboard')->assertOk();
 
@@ -101,26 +103,7 @@ class AuthHardeningTest extends QaTestCase
         $this->assertArrayNotHasKey('two_factor_recovery_codes', $payload);
     }
 
-    public function test_branch_manager_only_lists_their_own_branch_and_assignable_roles(): void
-    {
-        $manager = $this->manager();
-        $staff = $this->makeUser('branch-staff@example.test', $this->branch->id);
-
-        $this->actingAs($manager)
-            ->get(route('users.index'))
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->component('users/index')
-                ->where('users.data', fn ($rows) => collect($rows)->pluck('email')->sort()->values()->all()
-                    === collect([$manager->email, $staff->email])->sort()->values()->all())
-                ->where('lookupData.branches', fn ($branches) => count($branches) === 1
-                    && (int) $branches[0]['id'] === $this->branch->id)
-                ->where('lookupData.roles', fn ($roles) => ! collect($roles)->contains('name', 'super-administrator'))
-                ->where('stats.total', 2)
-            );
-    }
-
-    public function test_branch_manager_cannot_create_a_super_administrator(): void
+    public function test_manager_cannot_create_a_super_administrator(): void
     {
         $manager = $this->manager();
         $superRole = Role::where('name', 'super-administrator')->firstOrFail();
@@ -131,30 +114,12 @@ class AuthHardeningTest extends QaTestCase
             'password' => 'password',
             'password_confirmation' => 'password',
             'role_id' => $superRole->id,
-            'branch_id' => $this->warehouse->id,
         ])->assertForbidden();
 
         $this->assertDatabaseMissing('users', ['email' => 'escalated@example.test']);
     }
 
-    public function test_branch_manager_cannot_manage_users_outside_their_branch(): void
-    {
-        $manager = $this->manager();
-        $outsider = $this->makeUser('warehouse-staff@example.test', $this->warehouse->id);
-
-        $payload = [
-            'name' => $outsider->name,
-            'email' => $outsider->email,
-            'role_id' => $manager->roles->first()->id,
-            'branch_id' => $this->warehouse->id,
-        ];
-
-        $this->actingAs($manager)->put(route('users.update', $outsider), $payload)->assertForbidden();
-        $this->actingAs($manager)->delete(route('users.destroy', $outsider))->assertForbidden();
-        $this->actingAs($manager)->get(route('users.export.pdf.single', $outsider))->assertForbidden();
-    }
-
-    public function test_branch_manager_cannot_manage_a_super_administrator(): void
+    public function test_manager_cannot_manage_a_super_administrator(): void
     {
         $manager = $this->manager();
 
@@ -162,7 +127,6 @@ class AuthHardeningTest extends QaTestCase
             'name' => $this->admin->name,
             'email' => $this->admin->email,
             'role_id' => $manager->roles->first()->id,
-            'branch_id' => $this->branch->id,
         ])->assertForbidden();
 
         $this->actingAs($manager)->delete(route('users.destroy', $this->admin))->assertForbidden();
@@ -208,7 +172,7 @@ class AuthHardeningTest extends QaTestCase
     public function test_administrator_password_reset_revokes_other_sessions(): void
     {
         $role = $this->makeManagerRole();
-        $staff = $this->makeUser('session-staff@example.test', $this->branch->id);
+        $staff = $this->makeUser('session-staff@example.test');
         $staff->assignRole($role);
 
         DB::table('sessions')->insert([
@@ -226,7 +190,6 @@ class AuthHardeningTest extends QaTestCase
             'password' => 'brand-new-password',
             'password_confirmation' => 'brand-new-password',
             'role_id' => $role->id,
-            'branch_id' => $this->branch->id,
         ])->assertRedirect();
 
         $this->assertDatabaseMissing('sessions', ['id' => 'other-device-session']);

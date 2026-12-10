@@ -2,10 +2,10 @@
 
 namespace App\Models;
 
-use App\Models\Scopes\BranchScope;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 
 /**
  * App\Models\StockAdjustment
@@ -14,7 +14,6 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  *
  * @property int $id
  * @property int $product_id
- * @property int $branch_id
  * @property int $user_id
  * @property string $type
  * @property string $movement_type
@@ -25,14 +24,12 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $old_stock
  * @property int $new_stock
  * @property string|null $notes
- * @property \Illuminate\Support\Carbon|null $created_at
- * @property \Illuminate\Support\Carbon|null $updated_at
- * @property int|null $related_transfer_id
- * @property-read \App\Models\AdjustmentReason|null $adjustmentReason
- * @property-read \App\Models\AdjustmentReason|null $reason
- * @property-read \App\Models\Product|null $product
- * @property-read \App\Models\Branch|null $branch
- * @property-read \App\Models\User|null $user
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
+ * @property-read AdjustmentReason|null $adjustmentReason
+ * @property-read AdjustmentReason|null $reason
+ * @property-read Product|null $product
+ * @property-read User|null $user
  *
  * @method static \Illuminate\Database\Eloquent\Builder<static> newModelQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static> newQuery()
@@ -52,7 +49,6 @@ class StockAdjustment extends Model
 
     protected $fillable = [
         'product_id',
-        'branch_id',
         'user_id',
         'type', // 'in' or 'out'
         'movement_type',
@@ -63,7 +59,6 @@ class StockAdjustment extends Model
         'old_stock',
         'new_stock',
         'notes',
-        'related_transfer_id',
     ];
 
     protected $casts = [
@@ -74,7 +69,7 @@ class StockAdjustment extends Model
 
     // Relationships
     /**
-     * @return BelongsTo<\App\Models\Product, $this>
+     * @return BelongsTo<Product, $this>
      */
     public function product(): BelongsTo
     {
@@ -82,15 +77,7 @@ class StockAdjustment extends Model
     }
 
     /**
-     * @return BelongsTo<\App\Models\Branch, $this>
-     */
-    public function branch(): BelongsTo
-    {
-        return $this->belongsTo(Branch::class);
-    }
-
-    /**
-     * @return BelongsTo<\App\Models\User, $this>
+     * @return BelongsTo<User, $this>
      */
     public function user(): BelongsTo
     {
@@ -98,21 +85,15 @@ class StockAdjustment extends Model
     }
 
     /**
-     * @return BelongsTo<\App\Models\AdjustmentReason, $this>
+     * @return BelongsTo<AdjustmentReason, $this>
      */
     public function adjustmentReason(): BelongsTo
     {
         return $this->belongsTo(AdjustmentReason::class);
     }
 
-    protected static function booted(): void
-    {
-        // 🟢 Required Scope Registration
-        static::addGlobalScope(new BranchScope);
-    }
-
     /**
-     * @return BelongsTo<\App\Models\AdjustmentReason, $this>
+     * @return BelongsTo<AdjustmentReason, $this>
      */
     public function reason(): BelongsTo
     {

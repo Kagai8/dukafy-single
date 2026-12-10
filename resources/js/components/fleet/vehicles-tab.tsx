@@ -2,7 +2,6 @@ import { ConfirmDialog } from '@/components/confirm-dialog';
 import { toast } from '@/components/custom-toast';
 import { EmptyState } from '@/components/fleet/fleet-ui';
 import {
-    type BranchOption,
     type FleetCan,
     type VehicleRow,
     vehicleTypeOptions,
@@ -50,7 +49,6 @@ interface VehicleEditor {
     name: string;
     plate: string;
     type: string;
-    branchId: string;
     capacity: string;
     isActive: boolean;
     notes: string;
@@ -58,11 +56,9 @@ interface VehicleEditor {
 
 export function VehiclesTab({
     vehicles,
-    branches,
     can,
 }: {
     vehicles: VehicleRow[];
-    branches: BranchOption[];
     can: FleetCan;
 }) {
     const [editor, setEditor] = useState<VehicleEditor | null>(null);
@@ -74,21 +70,12 @@ export function VehiclesTab({
     const [bulkConfirm, setBulkConfirm] = useState(false);
     const [bulkProcessing, setBulkProcessing] = useState(false);
 
-    const defaultBranch = can.companyFleet
-        ? 'company'
-        : branches[0]
-          ? String(branches[0].id)
-          : 'company';
-
     const openEditor = (vehicle?: VehicleRow) =>
         setEditor({
             id: vehicle?.id,
             name: vehicle?.name ?? '',
             plate: vehicle?.plate_number ?? '',
             type: vehicle?.type ?? 'truck',
-            branchId: vehicle?.branch_id
-                ? String(vehicle.branch_id)
-                : defaultBranch,
             capacity: vehicle?.capacity_units
                 ? String(vehicle.capacity_units)
                 : '',
@@ -96,18 +83,12 @@ export function VehiclesTab({
             notes: vehicle?.notes ?? '',
         });
 
-    const canManageVehicle = (vehicle: VehicleRow) =>
-        can.manageFleet &&
-        (vehicle.branch_id === null
-            ? can.companyFleet
-            : branches.some((branch) => branch.id === vehicle.branch_id));
+    const canManageVehicle = (_vehicle?: VehicleRow) => can.manageFleet;
 
     const submit = () => {
         if (!editor) return;
 
         const payload = {
-            branch_id:
-                editor.branchId === 'company' ? null : Number(editor.branchId),
             name: editor.name.trim(),
             plate_number: editor.plate.trim().toUpperCase(),
             type: editor.type,
@@ -197,8 +178,8 @@ export function VehiclesTab({
                         Vehicles
                     </h2>
                     <p className="text-[11.5px] text-muted-foreground">
-                        Company fleet serves every branch; branch vehicles stay
-                        at their branch.
+                        Every vehicle this store runs, with its driver today and
+                        fuel spend.
                     </p>
                 </div>
                 {can.manageFleet && (
@@ -266,9 +247,6 @@ export function VehiclesTab({
                                     Type
                                 </th>
                                 <th className="px-3 py-2 font-semibold">
-                                    Fleet
-                                </th>
-                                <th className="px-3 py-2 font-semibold">
                                     Driver today
                                 </th>
                                 <th className="px-3 py-2 text-right font-semibold">
@@ -328,13 +306,6 @@ export function VehiclesTab({
                                     </td>
                                     <td className="px-3 py-2.5 text-muted-foreground">
                                         {vehicle.type_label}
-                                    </td>
-                                    <td className="px-3 py-2.5">
-                                        {vehicle.branch_name ?? (
-                                            <span className="text-muted-foreground">
-                                                Company fleet
-                                            </span>
-                                        )}
                                     </td>
                                     <td className="px-3 py-2.5 text-muted-foreground">
                                         {vehicle.driver_today ?? '—'}
@@ -449,9 +420,7 @@ export function VehiclesTab({
                                             )}
                                         </p>
                                         <p className="mt-0.5 text-[11px] text-muted-foreground">
-                                            {vehicle.type_label} ·{' '}
-                                            {vehicle.branch_name ??
-                                                'Company fleet'}
+                                            {vehicle.type_label}
                                             {vehicle.driver_today &&
                                                 ` · ${vehicle.driver_today} today`}
                                         </p>
@@ -530,8 +499,7 @@ export function VehiclesTab({
                             {editor?.id ? 'Edit vehicle' : 'Add vehicle'}
                         </DialogTitle>
                         <DialogDescription className="text-[12px]">
-                            Vehicles can belong to the company fleet or to a
-                            single branch.
+                            Trucks, vans and bikes this store runs.
                         </DialogDescription>
                     </DialogHeader>
 
@@ -572,7 +540,7 @@ export function VehiclesTab({
                                 </div>
                             </div>
 
-                            <div className="grid gap-3 sm:grid-cols-2">
+                            <div className="grid gap-3">
                                 <div className="grid gap-1.5">
                                     <Label>Type</Label>
                                     <Select
@@ -598,40 +566,6 @@ export function VehiclesTab({
                                                     </SelectItem>
                                                 ),
                                             )}
-                                        </SelectContent>
-                                    </Select>
-                                </div>
-                                <div className="grid gap-1.5">
-                                    <Label>Fleet</Label>
-                                    <Select
-                                        value={editor.branchId}
-                                        onValueChange={(value) =>
-                                            setEditor({
-                                                ...editor,
-                                                branchId: value,
-                                            })
-                                        }
-                                    >
-                                        <SelectTrigger>
-                                            <SelectValue placeholder="Company fleet" />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            {can.companyFleet && (
-                                                <SelectItem value="company">
-                                                    Company fleet
-                                                </SelectItem>
-                                            )}
-                                            {branches.map((branch) => (
-                                                <SelectItem
-                                                    key={branch.id}
-                                                    value={String(branch.id)}
-                                                >
-                                                    {branch.name}
-                                                    {branch.code
-                                                        ? ` · ${branch.code}`
-                                                        : ''}
-                                                </SelectItem>
-                                            ))}
                                         </SelectContent>
                                     </Select>
                                 </div>
@@ -710,8 +644,7 @@ export function VehiclesTab({
                             disabled={
                                 saving ||
                                 !editor?.name.trim() ||
-                                !editor?.plate.trim() ||
-                                !editor?.branchId
+                                !editor?.plate.trim()
                             }
                         >
                             {saving
@@ -764,9 +697,7 @@ export function VehiclesTab({
                                 partyName={viewing.name}
                                 partyIcon={Truck}
                                 contextLabel="Fleet"
-                                contextValue={
-                                    viewing.branch_name ?? 'Company fleet'
-                                }
+                                contextValue="Store fleet"
                                 meta={[
                                     {
                                         icon: Gauge,

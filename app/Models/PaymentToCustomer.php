@@ -2,9 +2,9 @@
 
 namespace App\Models;
 
-use App\Models\Scopes\BranchScope;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 
 /**
  * App\Models\PaymentToCustomer
@@ -12,7 +12,6 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * QA-GENERATED: generated from the live schema. Re-run the generator after a migration.
  *
  * @property int $id
- * @property int $branch_id
  * @property int $user_id
  * @property int $customer_id
  * @property int|null $invoice_id
@@ -20,15 +19,14 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $type
  * @property string $method
  * @property string|null $notes
- * @property \Illuminate\Support\Carbon $payment_date
- * @property \Illuminate\Support\Carbon|null $created_at
- * @property \Illuminate\Support\Carbon|null $updated_at
+ * @property Carbon $payment_date
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
  * @property int|null $pos_sale_id
- * @property-read \App\Models\Customer|null $customer
- * @property-read \App\Models\Invoice|null $invoice
- * @property-read \App\Models\PosSale|null $posSale
- * @property-read \App\Models\Branch|null $branch
- * @property-read \App\Models\User|null $user
+ * @property-read Customer|null $customer
+ * @property-read Invoice|null $invoice
+ * @property-read PosSale|null $posSale
+ * @property-read User|null $user
  *
  * @method static \Illuminate\Database\Eloquent\Builder<static> newModelQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static> newQuery()
@@ -47,7 +45,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class PaymentToCustomer extends Model
 {
     protected $fillable = [
-        'branch_id', 'user_id', 'customer_id', 'invoice_id',
+        'user_id', 'customer_id', 'invoice_id',
         'amount', 'type', 'method', 'reference', 'notes', 'payment_date', 'pos_sale_id',
     ];
 
@@ -56,13 +54,8 @@ class PaymentToCustomer extends Model
         'payment_date' => 'date',
     ];
 
-    protected static function booted(): void
-    {
-        static::addGlobalScope(new BranchScope);
-    }
-
     /**
-     * @return BelongsTo<\App\Models\Invoice, $this>
+     * @return BelongsTo<Invoice, $this>
      */
     public function invoice(): BelongsTo
     {
@@ -70,7 +63,7 @@ class PaymentToCustomer extends Model
     }
 
     /**
-     * @return BelongsTo<\App\Models\PosSale, $this>
+     * @return BelongsTo<PosSale, $this>
      */
     /**
      * Relationship to the POS Sale (if this change came from the Register)
@@ -81,7 +74,7 @@ class PaymentToCustomer extends Model
     }
 
     /**
-     * @return BelongsTo<\App\Models\Customer, $this>
+     * @return BelongsTo<Customer, $this>
      */
     public function customer(): BelongsTo
     {
@@ -89,18 +82,10 @@ class PaymentToCustomer extends Model
     }
 
     /**
-     * @return BelongsTo<\App\Models\User, $this>
+     * @return BelongsTo<User, $this>
      */
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
-    }
-
-    /**
-     * @return BelongsTo<\App\Models\Branch, $this>
-     */
-    public function branch(): BelongsTo
-    {
-        return $this->belongsTo(Branch::class);
     }
 }

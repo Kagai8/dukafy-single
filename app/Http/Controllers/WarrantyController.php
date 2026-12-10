@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Branch;
 use App\Models\StockSerial;
 use App\Models\WarrantyClaim;
 use App\Support\SaleStock;
@@ -23,24 +22,14 @@ class WarrantyController extends Controller
 {
     public function index(Request $request): Response
     {
-        $user = $request->user();
-        $branches = $this->branchOptions($user);
-        $branchId = (int) ($request->input('branch_id') ?: ($user->isGlobal() ? 0 : $user->branch_id));
-
-        if ($branchId && ! $branches->pluck('id')->contains($branchId)) {
-            $branchId = 0;
-        }
-
         $query = WarrantyClaim::query()
             ->with([
-                'branch:id,name,code',
                 'customer:id,name,number',
                 'product:id,name,sku',
                 'serial:id,serial_no,status',
                 'replacement:id,serial_no,status',
                 'openedBy:id,name',
-            ])
-            ->when($branchId, fn ($q) => $q->where('branch_id', $branchId));
+            ]);
 
         if ($search = trim((string) $request->input('search'))) {
             $query->where(function ($inner) use ($search) {
@@ -62,15 +51,13 @@ class WarrantyController extends Controller
         return Inertia::render('warranty/index', [
             'claims' => $claims->map(fn (WarrantyClaim $claim) => $this->row($claim))->values(),
             'stats' => [
-                'in_repair' => WarrantyClaim::query()->when($branchId, fn ($q) => $q->where('branch_id', $branchId))->where('status', WarrantyClaim::STATUS_IN_REPAIR)->count(),
-                'resolved' => WarrantyClaim::query()->when($branchId, fn ($q) => $q->where('branch_id', $branchId))->where('status', WarrantyClaim::STATUS_RESOLVED)->count(),
-                'replaced' => WarrantyClaim::query()->when($branchId, fn ($q) => $q->where('branch_id', $branchId))->where('type', WarrantyClaim::TYPE_REPLACEMENT)->count(),
+                'in_repair' => WarrantyClaim::query()->where('status', WarrantyClaim::STATUS_IN_REPAIR)->count(),
+                'resolved' => WarrantyClaim::query()->where('status', WarrantyClaim::STATUS_RESOLVED)->count(),
+                'replaced' => WarrantyClaim::query()->where('type', WarrantyClaim::TYPE_REPLACEMENT)->count(),
             ],
-            'branches' => $branches,
             'filters' => [
                 'search' => $request->input('search'),
                 'status' => $request->input('status'),
-                'branch_id' => $branchId ?: null,
             ],
         ]);
     }
@@ -83,14 +70,12 @@ class WarrantyController extends Controller
     {
         $data = $request->validate([
             'serial' => ['required', 'string', 'max:120'],
-            'branch_id' => ['nullable', 'integer'],
         ]);
 
         $serial = strtoupper(trim($data['serial']));
         $unit = StockSerial::query()
             ->with([
                 'product:id,name,sku',
-                'branch:id,name,code',
                 'posSaleItem.posSale:id,receipt_number,customer_id,created_at',
                 'posSaleItem.posSale.customer:id,name,number',
             ])
@@ -103,14 +88,6 @@ class WarrantyController extends Controller
             ]);
         }
 
-        $this->assertBranch($request, (int) $unit->branch_id);
-
-        if (($data['branch_id'] ?? null) && (int) $data['branch_id'] !== (int) $unit->branch_id) {
-            throw ValidationException::withMessages([
-                'serial' => 'That unit belongs to another branch.',
-            ]);
-        }
-
         $sale = $unit->posSaleItem?->posSale;
         $openClaim = WarrantyClaim::query()
             ->where('stock_serial_id', $unit->id)
@@ -119,7 +96,6 @@ class WarrantyController extends Controller
 
         $replacements = StockSerial::query()
             ->where('product_id', $unit->product_id)
-            ->where('branch_id', $unit->branch_id)
             ->where('status', StockSerial::STATUS_IN_STOCK)
             ->where('id', '!=', $unit->id)
             ->orderBy('serial_no')
@@ -138,7 +114,6 @@ class WarrantyController extends Controller
                 'status' => $unit->status,
                 'product' => $unit->product?->name,
                 'sku' => $unit->product?->sku,
-                'branch' => $unit->branch?->name,
                 'customer' => $sale?->customer?->name,
                 'receipt_number' => $sale?->receipt_number,
                 'sold_at' => $unit->sold_at?->format('Y-m-d'),
@@ -146,7 +121,7 @@ class WarrantyController extends Controller
                 'warranty_months' => $unit->warranty_months,
                 'warranty_expires_at' => $expires?->format('Y-m-d'),
                 'claimed_count' => $unit->claimed_count,
-                'open_claim' => $openClaim ? $this->row($openClaim->load(['branch', 'product', 'serial', 'replacement', 'customer', 'openedBy'])) : null,
+                'open_claim' => $openClaim ? $this->row($openClaim->load(['product', 'serial', 'replacement', 'customer', 'openedBy'])) : null,
             ],
             'eligible' => $active && $openClaim === null,
             'reason' => match (true) {
@@ -185,8 +160,6 @@ class WarrantyController extends Controller
                 throw ValidationException::withMessages(['serial' => 'No registered unit matches that serial number.']);
             }
 
-            $this->assertBranch($request, (int) $unit->branch_id);
-
             if ($unit->status !== StockSerial::STATUS_SOLD) {
                 throw ValidationException::withMessages(['serial' => 'This unit is not sold, so it cannot be claimed.']);
             }
@@ -208,7 +181,6 @@ class WarrantyController extends Controller
             $sale = $unit->posSaleItem?->posSale;
 
             $claim = WarrantyClaim::create([
-                'branch_id' => $unit->branch_id,
                 'customer_id' => $sale?->customer_id,
                 'product_id' => $unit->product_id,
                 'stock_serial_id' => $unit->id,
@@ -240,10 +212,9 @@ class WarrantyController extends Controller
 
             if (! $replacement
                 || (int) $replacement->product_id !== (int) $unit->product_id
-                || (int) $replacement->branch_id !== (int) $unit->branch_id
                 || $replacement->status !== StockSerial::STATUS_IN_STOCK) {
                 throw ValidationException::withMessages([
-                    'replacement_serial_id' => 'Choose an in-stock unit of the same product at this branch.',
+                    'replacement_serial_id' => 'Choose an in-stock unit of the same product.',
                 ]);
             }
 
@@ -264,7 +235,6 @@ class WarrantyController extends Controller
 
             SaleStock::sell(
                 $unit->product,
-                (int) $unit->branch_id,
                 1,
                 StockLedger::WARRANTY_REPLACEMENT,
                 $claim,
@@ -283,7 +253,6 @@ class WarrantyController extends Controller
 
     public function resolve(Request $request, WarrantyClaim $claim)
     {
-        $this->assertBranch($request, (int) $claim->branch_id);
         abort_unless($claim->status === WarrantyClaim::STATUS_IN_REPAIR, 422, 'Only a claim in repair can be resolved.');
 
         DB::transaction(function () use ($claim) {
@@ -304,7 +273,6 @@ class WarrantyController extends Controller
 
     public function reject(Request $request, WarrantyClaim $claim)
     {
-        $this->assertBranch($request, (int) $claim->branch_id);
         abort_unless($claim->status === WarrantyClaim::STATUS_IN_REPAIR, 422, 'Only a claim in repair can be rejected.');
 
         $data = $request->validate([
@@ -335,8 +303,6 @@ class WarrantyController extends Controller
             'claim_number' => $claim->claim_number,
             'type' => $claim->type,
             'status' => $claim->status,
-            'branch' => $claim->branch?->name,
-            'branch_code' => $claim->branch?->code,
             'customer' => $claim->customer?->name,
             'product' => $claim->product?->name,
             'sku' => $claim->product?->sku,
@@ -348,23 +314,5 @@ class WarrantyController extends Controller
             'opened_by' => $claim->openedBy?->name,
             'notes' => $claim->notes,
         ];
-    }
-
-    private function assertBranch(Request $request, int $branchId): void
-    {
-        $user = $request->user();
-
-        if (! $user->isGlobal() && (int) ($user->branch_id ?? 0) !== $branchId) {
-            abort(403, 'That unit belongs to another branch.');
-        }
-    }
-
-    private function branchOptions($user)
-    {
-        return Branch::query()
-            ->where('is_active', true)
-            ->when(! $user->isGlobal(), fn ($q) => $q->whereKey($user->branch_id ?? 0))
-            ->orderBy('name')
-            ->get(['id', 'name', 'code']);
     }
 }

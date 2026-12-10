@@ -15,7 +15,6 @@
             <tr>
                 <th width="10%">Date</th>
                 <th width="12%">Reference</th>
-                <th width="12%">Branch</th>
                 <th width="15%">Customer</th>
                 <th width="12%">Cashier / User</th>
                 <th width="8%">Source</th>
@@ -29,7 +28,6 @@
                 <tr>
                     <td>{{ $sale->created_at?->format('d M Y') ?? '-' }}</td>
                     <td class="ref-cell">{{ $sale->reference_no }}</td>
-                    <td>{{ $sale->branch->name ?? '-' }}</td>
                     <td>{{ $sale->customer->name ?? 'Walk-in' }}</td>
                     <td>{{ $sale->user->name ?? 'System' }}</td>
                     <td style="font-size: 8px;">
@@ -49,7 +47,7 @@
         </tbody>
         <tfoot>
             <tr class="total-row">
-                <td colspan="6" align="right">TOTALS:</td>
+                <td colspan="5" align="right">TOTALS:</td>
                 <td class="amount-cell">{{ number_format($sales->sum('total_amount'), 2) }}</td>
                 <td class="amount-cell">{{ number_format((float) $sales->sum('paid_amount'), 2) }}</td>
                 <td></td>

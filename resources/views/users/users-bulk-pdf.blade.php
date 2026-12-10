@@ -6,7 +6,6 @@
                 <th width="22%">Full Name</th>
                 <th width="24%">Email</th>
                 <th width="18%">Role</th>
-                <th width="16%">Branch</th>
                 <th width="7%">Active</th>
                 <th width="8%">Registered</th>
             </tr>
@@ -18,7 +17,6 @@
                     <td class="font-bold">{{ $user->name ?? '—' }}</td>
                     <td>{{ $user->email ?? '—' }}</td>
                     <td>{{ optional($user->role)->label ?? optional($user->role)->name ?? '—' }}</td>
-                    <td>{{ optional($user->branch)->name ?? '—' }}</td>
                     <td>
                         @if($user->is_active ?? true)
                             <span class="status-active">Yes</span>
@@ -30,7 +28,7 @@
                 </tr>
             @empty
                 <tr>
-                    <td colspan="7" class="empty">No users selected for export.</td>
+                    <td colspan="6" class="empty">No users selected for export.</td>
                 </tr>
             @endforelse
         </tbody>

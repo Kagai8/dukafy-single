@@ -53,10 +53,18 @@ else
 fi
 
 # --------------------------------------------------------- wait for database
+# Render hands out a single DB_URL instead of separate DB_* values, so probe
+# whichever form the environment actually provides.
 if [ "${DB_CONNECTION:-pgsql}" != "sqlite" ]; then
-    echo "[entrypoint] Waiting for the database at ${DB_HOST}:${DB_PORT}..."
+    if [ -n "$DB_URL" ]; then
+        echo "[entrypoint] Waiting for the database from DB_URL..."
+        wait_probe="\$u=parse_url(getenv('DB_URL')); \$db=ltrim(\$u['path'] ?? '', '/'); try { new PDO('pgsql:host='.(\$u['host'] ?? '').';port='.(\$u['port'] ?? 5432).';dbname='.\$db, \$u['user'] ?? null, \$u['pass'] ?? null); exit(0); } catch (Throwable \$e) { exit(1); }"
+    else
+        echo "[entrypoint] Waiting for the database at ${DB_HOST}:${DB_PORT}..."
+        wait_probe="try { new PDO('pgsql:host='.getenv('DB_HOST').';port='.getenv('DB_PORT').';dbname='.getenv('DB_DATABASE'), (getenv('DB_USERNAME') ?: null), (getenv('DB_PASSWORD') ?: null)); exit(0); } catch (Throwable \$e) { exit(1); }"
+    fi
     attempt=0
-    until php -r "try { new PDO('pgsql:host='.getenv('DB_HOST').';port='.getenv('DB_PORT').';dbname='.getenv('DB_DATABASE'), (getenv('DB_USERNAME') ?: null), (getenv('DB_PASSWORD') ?: null)); exit(0); } catch (Throwable \$e) { exit(1); }" 2>/dev/null; do
+    until php -r "$wait_probe" 2>/dev/null; do
         attempt=$((attempt + 1))
         if [ "$attempt" -ge 30 ]; then
             echo "[entrypoint] Database unreachable after 60s. Giving up." >&2

@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphOne;
+use Illuminate\Support\Carbon;
 
 /**
  * App\Models\CreditTransaction
@@ -16,10 +17,10 @@ use Illuminate\Database\Eloquent\Relations\MorphOne;
  * @property int|null $customer_debt_id
  * @property float $amount
  * @property float $running_balance
- * @property \Illuminate\Support\Carbon|null $created_at
- * @property \Illuminate\Support\Carbon|null $updated_at
- * @property-read \App\Models\CustomerDebt|null $debt
- * @property-read \App\Models\Payment|null $payment
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
+ * @property-read CustomerDebt|null $debt
+ * @property-read Payment|null $payment
  *
  * @method static \Illuminate\Database\Eloquent\Builder<static> newModelQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static> newQuery()
@@ -39,7 +40,7 @@ class CreditTransaction extends Model
     ];
 
     /**
-     * @return MorphOne<\App\Models\Payment, $this>
+     * @return MorphOne<Payment, $this>
      */
     public function payment(): MorphOne
     {
@@ -47,7 +48,7 @@ class CreditTransaction extends Model
     }
 
     /**
-     * @return BelongsTo<\App\Models\CustomerDebt, $this>
+     * @return BelongsTo<CustomerDebt, $this>
      */
     public function debt(): BelongsTo
     {

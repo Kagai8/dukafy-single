@@ -10,11 +10,9 @@ class AdjustmentReasonSeeder extends Seeder
     public function run(): void
     {
         $reasons = [
-            ['name' => 'Goods Received', 'slug' => 'goods-received', 'description' => 'Goods received from supplier, transfer, etc.'],
+            ['name' => 'Goods Received', 'slug' => 'goods-received', 'description' => 'Goods received from a supplier or returned to stock.'],
             ['name' => 'Stock Correction (In)', 'slug' => 'stock-correction-in', 'description' => 'Positive adjustment to correct stock discrepancies.'],
             ['name' => 'Stock Correction (Out)', 'slug' => 'stock-correction-out', 'description' => 'Negative adjustment to correct stock discrepancies.'],
-            ['name' => 'Transfer In', 'slug' => 'transfer-in', 'description' => 'Transfer of stock IN from another branch.'],
-            ['name' => 'Transfer Out', 'slug' => 'transfer-out', 'description' => 'Transfer of stock OUT to another branch.'],
             ['name' => 'New Stock', 'slug' => 'new-stock', 'description' => 'New stock added to inventory.'],
             ['name' => 'Damaged Goods', 'slug' => 'damaged-goods', 'description' => 'Stock removed due to damage.'],
             ['name' => 'Theft', 'slug' => 'theft', 'description' => 'Stock removed due to theft.'],

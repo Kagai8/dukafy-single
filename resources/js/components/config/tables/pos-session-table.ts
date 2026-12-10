@@ -19,12 +19,6 @@ export const PosSessionTableConfig = {
             sortable: true,
         },
         {
-            label: 'Branch',
-            key: 'branch_name',
-            className: 'p-4 border text-sm text-muted-foreground',
-            sortable: true,
-        },
-        {
             label: 'Opened',
             key: 'start_time',
             className: 'p-4 border text-sm',
